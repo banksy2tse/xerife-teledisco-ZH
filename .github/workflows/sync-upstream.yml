@@ -1,0 +1,702 @@
+name: 自動追蹤並同步原作者更新 (Upstream Sync)
+
+on:
+  schedule:
+    # 每日 01:00 UTC（台北／香港時間 09:00 UTC+8）自動檢查原作者上游更新
+    - cron: '0 1 * * *'
+  workflow_dispatch:
+    inputs:
+      auto_merge:
+        description: '無衝突且測試與漢化校驗全數通過時，自動合併至 main 分支'
+        required: false
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+  issues: write
+  pull-requests: write
+
+concurrency:
+  group: upstream-sync
+  cancel-in-progress: false
+
+jobs:
+  sync-upstream:
+    name: 追蹤並同步 XerifeTech-code/xerife-teledisco
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+
+    steps:
+      - name: 檢出本倉庫（含完整提交歷史）
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: 設定 Node.js 22 與 npm 快取
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: 檢查、鏡像並嘗試同步原作者上游更新
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          UPSTREAM_URL: https://github.com/XerifeTech-code/xerife-teledisco.git
+          UPSTREAM_REPO: XerifeTech-code/xerife-teledisco
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_AUTO_MERGE: ${{ inputs.auto_merge }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if (Get-Variable -Name PSNativeCommandUseErrorActionPreference -ErrorAction SilentlyContinue) {
+            $PSNativeCommandUseErrorActionPreference = $false
+          }
+
+          $utf8NoBom = [System.Text.UTF8Encoding]::new($false)
+          [Console]::InputEncoding  = $utf8NoBom
+          [Console]::OutputEncoding = $utf8NoBom
+          $OutputEncoding           = $utf8NoBom
+          $env:LC_ALL               = 'C.UTF-8'
+
+          function Invoke-Native {
+            param(
+              [Parameter(Mandatory)][string]$FilePath,
+              [string[]]$Arguments = @()
+            )
+            $prevEap = $ErrorActionPreference
+            $ErrorActionPreference = 'Continue'
+            try {
+              $lines = & $FilePath @Arguments 2>&1 | ForEach-Object { $_.ToString() }
+              $code = $LASTEXITCODE
+            } finally {
+              $ErrorActionPreference = $prevEap
+            }
+            [pscustomobject]@{
+              ExitCode = $code
+              Output   = ($lines -join "`n").Trim()
+            }
+          }
+
+          function Assert-Native {
+            param(
+              [Parameter(Mandatory)][string]$FilePath,
+              [string[]]$Arguments = @(),
+              [string]$ErrorContext = ''
+            )
+            $res = Invoke-Native -FilePath $FilePath -Arguments $Arguments
+            if ($res.ExitCode -ne 0) {
+              $ctx = if ($ErrorContext) { "$ErrorContext`n" } else { '' }
+              throw "${ctx}指令失敗（exit $($res.ExitCode)）：$FilePath $($Arguments -join ' ')`n$($res.Output)"
+            }
+            return $res
+          }
+
+          function Write-Summary {
+            param([Parameter(Mandatory)][string]$Markdown)
+            if ($env:GITHUB_STEP_SUMMARY) {
+              [System.IO.File]::AppendAllText(
+                $env:GITHUB_STEP_SUMMARY,
+                ($Markdown.TrimEnd() + "`n`n"),
+                $utf8NoBom
+              )
+            }
+          }
+
+          function Write-TempBody {
+            param([Parameter(Mandatory)][string]$Content)
+            $tmp = Join-Path ([System.IO.Path]::GetTempPath()) ("upstream-sync-" + [guid]::NewGuid().ToString('N') + '.md')
+            [System.IO.File]::WriteAllText($tmp, $Content, $utf8NoBom)
+            return $tmp
+          }
+
+          function Expand-Template {
+            param(
+              [Parameter(Mandatory)][string]$Template,
+              [Parameter(Mandatory)][hashtable]$Values
+            )
+            $result = $Template
+            foreach ($key in $Values.Keys) {
+              $result = $result.Replace($key, [string]$Values[$key])
+            }
+            return $result
+          }
+
+          $fence = '```'
+
+          function Trim-LogTail {
+            param([string]$Text, [int]$MaxLines = 60)
+            if ([string]::IsNullOrWhiteSpace($Text)) { return '（無輸出內容）' }
+            $all = $Text -split "`r?`n"
+            if ($all.Count -le $MaxLines) { return ($all -join "`n") }
+            $tail = $all[($all.Count - $MaxLines)..($all.Count - 1)]
+            return "...（已省略前 $($all.Count - $MaxLines) 行）`n" + ($tail -join "`n")
+          }
+
+          function Find-SyncIssues {
+            param([ValidateSet('open', 'all')][string]$State = 'open')
+            $res = Invoke-Native 'gh' @(
+              'issue', 'list',
+              '--label', 'upstream-sync',
+              '--state', $State,
+              '--limit', '50',
+              '--json', 'number,state,title,body,comments,url'
+            )
+            if ($res.ExitCode -ne 0 -or [string]::IsNullOrWhiteSpace($res.Output)) {
+              return @()
+            }
+            $parsed = $res.Output | ConvertFrom-Json
+            if ($null -eq $parsed) { return @() }
+            return @($parsed)
+          }
+
+          function Test-IssueContainsSha {
+            param($Issue, [string]$Sha)
+            if ($Issue.body -and $Issue.body.Contains($Sha)) { return $true }
+            if ($Issue.comments) {
+              foreach ($c in $Issue.comments) {
+                if ($c.body -and $c.body.Contains($Sha)) { return $true }
+              }
+            }
+            return $false
+          }
+
+          function Ensure-SyncLabel {
+            $res = Invoke-Native 'gh' @(
+              'label', 'create', 'upstream-sync',
+              '--color', '0E8A16',
+              '--description', '自動追蹤原作者上游更新'
+            )
+            if ($res.ExitCode -eq 0) {
+              Write-Host '已建立 upstream-sync 標籤。'
+            } else {
+              Write-Host '標籤 upstream-sync 已存在或略過建立。'
+            }
+          }
+
+          function Publish-ActionRequiredIssue {
+            param(
+              [Parameter(Mandatory)][string]$Title,
+              [Parameter(Mandatory)][string]$Body,
+              [Parameter(Mandatory)][string]$UpstreamSha
+            )
+            $openIssues = @(Find-SyncIssues -State 'open')
+            foreach ($issue in $openIssues) {
+              if (Test-IssueContainsSha -Issue $issue -Sha $UpstreamSha) {
+                Write-Host "已存在包含提交 $UpstreamSha 的開啟中 Issue #$($issue.number)，略過重複通知：$($issue.url)"
+                return [pscustomobject]@{ Action = 'skipped'; Url = $issue.url; Number = $issue.number }
+              }
+            }
+
+            $existingActionIssue = $openIssues | Where-Object {
+              $_.title -and ($_.title.StartsWith('🔔') -or $_.title.StartsWith('⚠️'))
+            } | Select-Object -First 1
+
+            $bodyFile = Write-TempBody -Content $Body
+            try {
+              if ($existingActionIssue) {
+                Assert-Native 'gh' @('issue', 'comment', "$($existingActionIssue.number)", '--body-file', $bodyFile) '更新既有 Issue 留言失敗' | Out-Null
+                Invoke-Native 'gh' @('issue', 'edit', "$($existingActionIssue.number)", '--title', $Title) | Out-Null
+                Write-Host "已於既有 Issue #$($existingActionIssue.number) 補充最新上游同步通知：$($existingActionIssue.url)"
+                return [pscustomobject]@{ Action = 'commented'; Url = $existingActionIssue.url; Number = $existingActionIssue.number }
+              } else {
+                $created = Assert-Native 'gh' @('issue', 'create', '--title', $Title, '--label', 'upstream-sync', '--body-file', $bodyFile) '建立通知 Issue 失敗'
+                $issueUrl = ($created.Output -split "`r?`n" | Select-Object -Last 1).Trim()
+                Write-Host "已建立上游同步通知 Issue：$issueUrl"
+                return [pscustomobject]@{ Action = 'created'; Url = $issueUrl; Number = $null }
+              }
+            } finally {
+              Remove-Item -Path $bodyFile -Force -ErrorAction SilentlyContinue
+            }
+          }
+
+          function Publish-AutoMergeNotice {
+            param(
+              [Parameter(Mandatory)][string]$Title,
+              [Parameter(Mandatory)][string]$Body,
+              [Parameter(Mandatory)][string]$UpstreamSha
+            )
+            $allIssues = @(Find-SyncIssues -State 'all')
+            foreach ($issue in $allIssues) {
+              if (Test-IssueContainsSha -Issue $issue -Sha $UpstreamSha) {
+                Write-Host "已存在提交 $UpstreamSha 的自動合併通知 Issue #$($issue.number)，略過重複建立。"
+                return [pscustomobject]@{ Action = 'skipped'; Url = $issue.url; Number = $issue.number }
+              }
+            }
+            $bodyFile = Write-TempBody -Content $Body
+            try {
+              $created = Assert-Native 'gh' @('issue', 'create', '--title', $Title, '--label', 'upstream-sync', '--body-file', $bodyFile) '建立自動合併提醒 Issue 失敗'
+              $issueUrl = ($created.Output -split "`r?`n" | Select-Object -Last 1).Trim()
+              Write-Host "已建立自動合併提醒 Issue：$issueUrl"
+              return [pscustomobject]@{ Action = 'created'; Url = $issueUrl; Number = $null }
+            } finally {
+              Remove-Item -Path $bodyFile -Force -ErrorAction SilentlyContinue
+            }
+          }
+
+          $autoMerge = if ($env:EVENT_NAME -eq 'workflow_dispatch' -and -not [string]::IsNullOrWhiteSpace($env:INPUT_AUTO_MERGE)) {
+            $env:INPUT_AUTO_MERGE -ieq 'true'
+          } else {
+            $true
+          }
+          Write-Host "觸發事件：$($env:EVENT_NAME)｜自動合併（auto_merge）：$autoMerge"
+
+          # 1. 設定 Git 身分與遠端 upstream
+          Assert-Native 'git' @('config', 'user.name', 'github-actions[bot]') | Out-Null
+          Assert-Native 'git' @('config', 'user.email', '41898282+github-actions[bot]@users.noreply.github.com') | Out-Null
+          Assert-Native 'git' @('config', 'core.quotepath', 'false') | Out-Null
+
+          $existingUpstream = Invoke-Native 'git' @('remote', 'get-url', 'upstream')
+          if ($existingUpstream.ExitCode -eq 0) {
+            Assert-Native 'git' @('remote', 'set-url', 'upstream', $env:UPSTREAM_URL) | Out-Null
+          } else {
+            Assert-Native 'git' @('remote', 'add', 'upstream', $env:UPSTREAM_URL) | Out-Null
+          }
+
+          Write-Host "正在抓取原作者倉庫 $($env:UPSTREAM_REPO)（main 與 tags）..."
+          $fetchUpstream = Invoke-Native 'git' @('-c', 'http.https://github.com/.extraheader=', 'fetch', 'upstream', '+refs/heads/main:refs/remotes/upstream/main', '--tags', '--force')
+          if ($fetchUpstream.ExitCode -ne 0) {
+            Write-Host '匿名抓取失敗，改以預設憑證重試抓取 upstream...'
+            Assert-Native 'git' @('fetch', 'upstream', '+refs/heads/main:refs/remotes/upstream/main', '--tags', '--force') '抓取原作者倉庫失敗' | Out-Null
+          }
+          Assert-Native 'git' @('fetch', 'origin', '+refs/heads/main:refs/remotes/origin/main') '抓取 origin/main 失敗' | Out-Null
+
+          # 2. 永遠同步鏡像分支 upstream-mirror，確保隨時追蹤原作者最新 main
+          Write-Host '正在更新鏡像分支 upstream-mirror...'
+          Assert-Native 'git' @('push', 'origin', 'refs/remotes/upstream/main:refs/heads/upstream-mirror', '--force') '更新 upstream-mirror 分支失敗' | Out-Null
+
+          $upstreamSha    = (Assert-Native 'git' @('rev-parse', 'upstream/main')).Output.Trim()
+          $shortSha       = (Assert-Native 'git' @('rev-parse', '--short', 'upstream/main')).Output.Trim()
+          $originSha      = (Assert-Native 'git' @('rev-parse', 'origin/main')).Output.Trim()
+          $originShortSha = (Assert-Native 'git' @('rev-parse', '--short', 'origin/main')).Output.Trim()
+          $behindCount    = [int](Assert-Native 'git' @('rev-list', '--count', 'origin/main..upstream/main')).Output.Trim()
+
+          Write-Host "upstream/main = $shortSha ($upstreamSha)"
+          Write-Host "origin/main   = $originShortSha ($originSha)"
+          Write-Host "上游尚未合併提交數：$behindCount"
+
+          # 3. 若無新提交，輸出摘要並乾淨結束
+          if ($behindCount -eq 0) {
+            $msg = "✅ 已是最新狀態！目前與原作者倉庫 $($env:UPSTREAM_REPO) 完全同步（最新提交 $shortSha）。"
+            Write-Host $msg
+            $tplUpToDate = @'
+          ## ✅ 原作者上游同步檢查結果
+
+          ✅ 已是最新狀態！目前與原作者倉庫 [XerifeTech-code/xerife-teledisco](https://github.com/XerifeTech-code/xerife-teledisco) 完全同步（最新提交 `{{SHORT_SHA}}`）。
+
+          | 項目 | 提交雜湊 |
+          |---|---|
+          | 原作者最新提交（`upstream/main`） | `{{UPSTREAM_SHA}}` |
+          | 本倉庫目前主線（`origin/main`） | `{{ORIGIN_SHA}}` |
+          | 上游鏡像分支（`upstream-mirror`） | 已同步至 `{{SHORT_SHA}}` |
+          '@
+            Write-Summary (Expand-Template -Template $tplUpToDate -Values @{
+              '{{SHORT_SHA}}'    = $shortSha
+              '{{UPSTREAM_SHA}}' = $upstreamSha
+              '{{ORIGIN_SHA}}'   = $originSha
+            })
+            exit 0
+          }
+
+          # 4. 蒐集上游新增提交資訊與比較連結
+          $mergeBaseRes = Invoke-Native 'git' @('merge-base', 'origin/main', 'upstream/main')
+          $mergeBase = if ($mergeBaseRes.ExitCode -eq 0 -and -not [string]::IsNullOrWhiteSpace($mergeBaseRes.Output)) {
+            $mergeBaseRes.Output.Trim()
+          } else {
+            ''
+          }
+          $compareUrl = if ($mergeBase) {
+            "https://github.com/$($env:UPSTREAM_REPO)/compare/$mergeBase...$upstreamSha"
+          } else {
+            "https://github.com/$($env:UPSTREAM_REPO)/commits/main"
+          }
+
+          $commitLogLines = (Assert-Native 'git' @('log', '--oneline', 'origin/main..upstream/main')).Output -split "`r?`n" |
+            Where-Object { -not [string]::IsNullOrWhiteSpace($_) }
+          $commitMarkdown = ($commitLogLines | ForEach-Object {
+            if ($_ -match '^([0-9a-f]+)\s+(.*)$') {
+              '- `' + $Matches[1] + '` ' + $Matches[2]
+            } else {
+              '- ' + $_
+            }
+          }) -join "`n"
+
+          Ensure-SyncLabel
+
+          # 5. 建立暫時同步分支並嘗試乾淨合併 upstream/main
+          $syncBranch = "sync/upstream-$shortSha"
+          Assert-Native 'git' @('checkout', '-B', $syncBranch, 'origin/main') '建立同步分支失敗' | Out-Null
+
+          Write-Host "正在嘗試於分支 $syncBranch 合併 upstream/main..."
+          $mergeRes = Invoke-Native 'git' @('merge', '--no-edit', 'upstream/main')
+
+          # =====================================================================
+          # Case B：Git 合併發生衝突
+          # =====================================================================
+          if ($mergeRes.ExitCode -ne 0) {
+            Write-Host '偵測到 Git 合併衝突，正在收集衝突檔案清單並中止合併...'
+            $conflictRes = Invoke-Native 'git' @('diff', '--name-only', '--diff-filter=U')
+            $conflictFiles = @($conflictRes.Output -split "`r?`n" | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+
+            Invoke-Native 'git' @('merge', '--abort') | Out-Null
+            Invoke-Native 'git' @('checkout', '-B', 'main', 'origin/main') | Out-Null
+
+            $conflictMarkdown = if ($conflictFiles.Count -gt 0) {
+              ($conflictFiles | ForEach-Object { '- `' + $_ + '`' }) -join "`n"
+            } else {
+              "- （無法自動列舉衝突檔案，請檢視 Git 輸出）`n`n${fence}text`n$(Trim-LogTail -Text $mergeRes.Output -MaxLines 30)`n${fence}"
+            }
+            $conflictPlain = if ($conflictFiles.Count -gt 0) {
+              ($conflictFiles | ForEach-Object { "  - $_" }) -join "`n"
+            } else {
+              '  - （請執行 git merge upstream/main 檢視完整衝突）'
+            }
+
+            $issueTitle = "🔔 原作者發布新更新，請同步合併並更新中文漢化 ($shortSha)"
+            $tplConflict = @'
+          <!-- upstream-sha: {{UPSTREAM_SHA}} -->
+          ## 🔔 偵測到原作者新更新（需手動合併與更新中文漢化）
+
+          原作者倉庫 [XerifeTech-code/xerife-teledisco](https://github.com/XerifeTech-code/xerife-teledisco) 新增了 **{{BEHIND_COUNT}}** 筆提交，自動嘗試合併至 `main` 時與中文化修改發生檔案衝突，已安全中止合併以保護現有繁簡中文在地化。
+
+          - **原作者最新提交：** `{{SHORT_SHA}}`（`{{UPSTREAM_SHA}}`）
+          - **本倉庫目前主線：** `{{ORIGIN_SHORT_SHA}}`
+          - **上游鏡像分支：** `upstream-mirror` 已同步更新至 `{{SHORT_SHA}}`
+          - **完整程式碼比較：** [查看 GitHub Diff 差異]({{COMPARE_URL}})
+
+          ### 📝 原作者新增提交
+          {{COMMIT_LIST}}
+
+          ### ⚠️ 發生衝突的檔案
+          {{CONFLICT_LIST}}
+
+          ### 🤖 直接貼給 Antigravity 的自動合併與漢化指令
+          直接複製以下提示詞貼入 Antigravity，即可讓 AI 自動解決衝突、補齊繁簡中文翻譯並執行全套測試：
+
+          ```text
+          請協助將原作者倉庫（https://github.com/XerifeTech-code/xerife-teledisco）最新更新合併至本專案，並補齊繁體中文／簡體中文在地化：
+
+          1. 執行 `git fetch upstream main --tags` 並合併 `upstream/main`（最新提交：{{SHORT_SHA}}，完整 SHA：{{UPSTREAM_SHA}}）。
+          2. 檢視上游變更（{{COMPARE_URL}}）並妥善解決以下衝突檔案，在完整納入原作者新功能與修復的同時保留中文化架構：
+          {{CONFLICT_PLAIN}}
+          3. 若原作者新增或修改介面文字、日誌、說明文件（README / LEIA-ME / LICENCA）或輔助腳本，請同步更新 `src/locales/`、`renderer/locales/` 與 `scripts/translations/`，再執行 `node scripts/zh-l10n.js --lang zh-CN` 與 `node scripts/zh-l10n.js --lang zh-TW`（保持繁體中文為預設）。
+          4. 執行 `npm run l10n:verify` 與 `npm test` 確認全部通過，提交後推送至 `origin main`。
+          ```
+
+          ### 💻 本機一鍵輔助腳本
+          您亦可在本機專案根目錄執行：
+          ```powershell
+          .\scripts\sync-upstream.ps1 -Merge
+          ```
+          '@
+            $issueBody = Expand-Template -Template $tplConflict -Values @{
+              '{{UPSTREAM_SHA}}'     = $upstreamSha
+              '{{BEHIND_COUNT}}'     = "$behindCount"
+              '{{SHORT_SHA}}'        = $shortSha
+              '{{ORIGIN_SHORT_SHA}}' = $originShortSha
+              '{{COMPARE_URL}}'      = $compareUrl
+              '{{COMMIT_LIST}}'      = $commitMarkdown
+              '{{CONFLICT_LIST}}'    = $conflictMarkdown
+              '{{CONFLICT_PLAIN}}'   = $conflictPlain
+            }
+
+            $notice = Publish-ActionRequiredIssue -Title $issueTitle -Body $issueBody -UpstreamSha $upstreamSha
+
+            $tplConflictSummary = @'
+          ## 🔔 偵測到原作者新更新（合併衝突，已開啟通知）
+
+          - **原作者新提交數：** {{BEHIND_COUNT}} 筆（最新 `{{SHORT_SHA}}`）
+          - **程式碼差異：** [查看 Compare]({{COMPARE_URL}})
+          - **通知 Issue：** {{ISSUE_URL}}（狀態：{{NOTICE_ACTION}}）
+
+          ### 衝突檔案
+          {{CONFLICT_LIST}}
+          '@
+            Write-Summary (Expand-Template -Template $tplConflictSummary -Values @{
+              '{{BEHIND_COUNT}}'  = "$behindCount"
+              '{{SHORT_SHA}}'     = $shortSha
+              '{{COMPARE_URL}}'   = $compareUrl
+              '{{ISSUE_URL}}'     = $notice.Url
+              '{{NOTICE_ACTION}}' = $notice.Action
+              '{{CONFLICT_LIST}}' = $conflictMarkdown
+            })
+
+            Write-Host "::warning::原作者有 $behindCount 筆新更新（$shortSha），合併發生衝突，請見通知 Issue：$($notice.Url)"
+            exit 0
+          }
+
+          # =====================================================================
+          # Case A：Git 合併無衝突，執行依賴安裝、漢化校驗與全套測試
+          # =====================================================================
+          Write-Host 'Git 合併成功無衝突！開始執行 npm ci、npm run l10n:verify 與 npm test...'
+
+          $failedChecks = New-Object System.Collections.Generic.List[string]
+          $failureDetails = New-Object System.Collections.Generic.List[string]
+
+          $ciRes = Invoke-Native 'npm' @('ci')
+          if ($ciRes.ExitCode -ne 0) {
+            $failedChecks.Add('npm ci')
+            $failureDetails.Add("### ❌ npm ci（exit $($ciRes.ExitCode)）`n${fence}text`n$(Trim-LogTail -Text $ciRes.Output -MaxLines 50)`n${fence}")
+          } else {
+            Write-Host '[PASS] npm ci 完成'
+            $l10nRes = Invoke-Native 'npm' @('run', 'l10n:verify')
+            if ($l10nRes.ExitCode -ne 0) {
+              $failedChecks.Add('npm run l10n:verify')
+              $failureDetails.Add("### ❌ npm run l10n:verify（exit $($l10nRes.ExitCode)）`n${fence}text`n$(Trim-LogTail -Text $l10nRes.Output -MaxLines 50)`n${fence}")
+            } else {
+              Write-Host '[PASS] npm run l10n:verify 通過'
+            }
+
+            $testRes = Invoke-Native 'npm' @('test')
+            if ($testRes.ExitCode -ne 0) {
+              $failedChecks.Add('npm test')
+              $failureDetails.Add("### ❌ npm test（exit $($testRes.ExitCode)）`n${fence}text`n$(Trim-LogTail -Text $testRes.Output -MaxLines 60)`n${fence}")
+            } else {
+              Write-Host '[PASS] npm test 全部通過'
+            }
+          }
+
+          # ---------------------------------------------------------------------
+          # Case A2：自動驗證或測試失敗
+          # ---------------------------------------------------------------------
+          if ($failedChecks.Count -gt 0) {
+            $failedListStr = ($failedChecks -join '、')
+            Write-Host "合併後自動驗證未通過：$failedListStr"
+            Invoke-Native 'git' @('checkout', '-B', 'main', 'origin/main') | Out-Null
+
+            $issueTitle = "⚠️ 原作者有新更新，自動驗證未通過需補齊漢化 ($shortSha)"
+            $tplVerifyFail = @'
+          <!-- upstream-sha: {{UPSTREAM_SHA}} -->
+          ## ⚠️ 原作者新更新合併無衝突，但自動驗證未通過
+
+          原作者倉庫 [XerifeTech-code/xerife-teledisco](https://github.com/XerifeTech-code/xerife-teledisco) 新增了 **{{BEHIND_COUNT}}** 筆提交。Git 合併本身未發生衝突，但執行自動化檢查時未通過，因此**尚未自動合併至 `main`**。
+
+          - **原作者最新提交：** `{{SHORT_SHA}}`（`{{UPSTREAM_SHA}}`）
+          - **本倉庫目前主線：** `{{ORIGIN_SHORT_SHA}}`
+          - **未通過項目：** `{{FAILED_CHECKS}}`
+          - **完整程式碼比較：** [查看 GitHub Diff 差異]({{COMPARE_URL}})
+
+          ### 📝 原作者新增提交
+          {{COMMIT_LIST}}
+
+          <details>
+          <summary>🔍 展開檢視失敗輸出細節</summary>
+
+          {{FAILURE_DETAILS}}
+
+          </details>
+
+          ### 🤖 直接貼給 Antigravity 的修復與補齊漢化指令
+          ```text
+          原作者倉庫（https://github.com/XerifeTech-code/xerife-teledisco）有新更新（{{SHORT_SHA}} / {{UPSTREAM_SHA}}），Git 合併無衝突，但自動驗證失敗（失敗項目：{{FAILED_CHECKS}}）。請協助：
+
+          1. 執行 `git fetch upstream main --tags` 並合併 `upstream/main`。
+          2. 檢視上游差異（{{COMPARE_URL}}），修復上述失敗項目並補齊任何新增文字的繁體／簡體中文翻譯（`src/locales/`、`renderer/locales/`、`scripts/translations/`）。
+          3. 重新執行 `node scripts/zh-l10n.js --lang zh-CN`、`node scripts/zh-l10n.js --lang zh-TW`（保持繁體中文為預設），確認 `npm run l10n:verify` 與 `npm test` 全部通過後提交並推送至 `origin main`。
+          ```
+          '@
+            $issueBody = Expand-Template -Template $tplVerifyFail -Values @{
+              '{{UPSTREAM_SHA}}'     = $upstreamSha
+              '{{BEHIND_COUNT}}'     = "$behindCount"
+              '{{SHORT_SHA}}'        = $shortSha
+              '{{ORIGIN_SHORT_SHA}}' = $originShortSha
+              '{{FAILED_CHECKS}}'    = $failedListStr
+              '{{COMPARE_URL}}'      = $compareUrl
+              '{{COMMIT_LIST}}'      = $commitMarkdown
+              '{{FAILURE_DETAILS}}'  = ($failureDetails -join "`n`n")
+            }
+
+            $notice = Publish-ActionRequiredIssue -Title $issueTitle -Body $issueBody -UpstreamSha $upstreamSha
+
+            $tplFailSummary = @'
+          ## ⚠️ 原作者新更新自動驗證未通過（已攔截合併）
+
+          - **原作者新提交數：** {{BEHIND_COUNT}} 筆（最新 `{{SHORT_SHA}}`）
+          - **未通過檢查：** `{{FAILED_CHECKS}}`
+          - **通知 Issue：** {{ISSUE_URL}}（狀態：{{NOTICE_ACTION}}）
+          '@
+            Write-Summary (Expand-Template -Template $tplFailSummary -Values @{
+              '{{BEHIND_COUNT}}'  = "$behindCount"
+              '{{SHORT_SHA}}'     = $shortSha
+              '{{FAILED_CHECKS}}' = $failedListStr
+              '{{ISSUE_URL}}'     = $notice.Url
+              '{{NOTICE_ACTION}}' = $notice.Action
+            })
+
+            Write-Host "::warning::原作者新更新（$shortSha）驗證失敗（$failedListStr），已開啟通知 Issue：$($notice.Url)"
+            exit 0
+          }
+
+          # ---------------------------------------------------------------------
+          # Case A1：全部驗證與測試通過！依 auto_merge 決定直接合併或建立 PR
+          # ---------------------------------------------------------------------
+          if ($autoMerge) {
+            Write-Host '全部驗證與測試通過！正在自動合併至 main 分支...'
+            Assert-Native 'git' @('checkout', '-B', 'main', 'origin/main') '切換至 main 分支失敗' | Out-Null
+            Assert-Native 'git' @('merge', '--ff-only', $syncBranch) '快轉合併至 main 失敗' | Out-Null
+            $pushMainRes = Invoke-Native 'git' @('push', 'origin', 'main')
+
+            if ($pushMainRes.ExitCode -ne 0) {
+              Write-Host "推送至 origin main 失敗（可能因上游異動工作流程檔案或分支保護）：$($pushMainRes.Output)"
+              $pushErrTitle = "⚠️ 原作者新更新已驗證通過，但自動推送 main 失敗 ($shortSha)"
+              $tplPushErr = @'
+          <!-- upstream-sha: {{UPSTREAM_SHA}} -->
+          ## ⚠️ 自動合併測試通過，但推送至 `main` 受阻
+
+          原作者倉庫新提交（`{{SHORT_SHA}}`）合併無衝突且 `npm run l10n:verify` 與 `npm test` 均全數通過，但 `git push origin main` 未成功（常見原因：上游變更了 `.github/workflows/` 或分支保護規則）。
+
+          - **完整程式碼比較：** [查看 GitHub Diff 差異]({{COMPARE_URL}})
+
+          ### 📝 原作者新增提交
+          {{COMMIT_LIST}}
+
+          ### 錯誤訊息
+          ```text
+          {{PUSH_ERR}}
+          ```
+
+          請於本機執行 `.\scripts\sync-upstream.ps1 -Merge` 後手動推送至 `origin main`。
+          '@
+              $pushErrBody = Expand-Template -Template $tplPushErr -Values @{
+                '{{UPSTREAM_SHA}}' = $upstreamSha
+                '{{SHORT_SHA}}'    = $shortSha
+                '{{COMPARE_URL}}'  = $compareUrl
+                '{{COMMIT_LIST}}'  = $commitMarkdown
+                '{{PUSH_ERR}}'     = (Trim-LogTail -Text $pushMainRes.Output -MaxLines 30)
+              }
+              $notice = Publish-ActionRequiredIssue -Title $pushErrTitle -Body $pushErrBody -UpstreamSha $upstreamSha
+              Write-Summary "## ⚠️ 自動推送 main 失敗`n`n已建立通知 Issue：$($notice.Url)"
+              Write-Host "::warning::推送 origin main 失敗，請見 Issue：$($notice.Url)"
+              exit 0
+            }
+
+            $mergedHead = (Assert-Native 'git' @('rev-parse', '--short', 'HEAD')).Output.Trim()
+            $infoTitle = "✅ 已自動同步原作者更新 ($shortSha)，請確認是否需補充中文翻譯"
+            $tplAutoMerged = @'
+          <!-- upstream-sha: {{UPSTREAM_SHA}} -->
+          ## ✅ 已自動合併原作者最新更新至 `main`
+
+          工作流程已將原作者倉庫 [XerifeTech-code/xerife-teledisco](https://github.com/XerifeTech-code/xerife-teledisco) 的 **{{BEHIND_COUNT}}** 筆新提交無衝突合併至 `main`（合併提交 `{{MERGED_HEAD}}`），且以下檢查均已通過：
+
+          - ✅ `npm ci`
+          - ✅ `npm run l10n:verify`（中文在地化與文件校驗）
+          - ✅ `npm test`（全套自動化測試）
+
+          ### 📝 已合併的原作者提交
+          {{COMMIT_LIST}}
+
+          - **完整程式碼比較：** [查看 GitHub Diff 差異]({{COMPARE_URL}})
+
+          ### 🌐 提醒：檢查是否需要補充中文化
+          雖然本次合併無檔案衝突且既有測試皆通過，仍建議檢視原作者是否新增了未翻譯的介面文字、新功能選項或說明文件。若需要補齊翻譯，可直接將下方提示詞貼給 Antigravity：
+
+          ```text
+          原作者更新（{{SHORT_SHA}} / {{UPSTREAM_SHA}}）已自動合併至 main。請檢視差異（{{COMPARE_URL}}），檢查是否有新增的葡萄牙文介面字串、日誌或文件尚未翻譯，若有請補齊繁體／簡體中文翻譯並驗證 `npm run l10n:verify` 與 `npm test`。
+          ```
+
+          確認無須補充翻譯後，直接關閉本 Issue 即可。
+          '@
+            $infoBody = Expand-Template -Template $tplAutoMerged -Values @{
+              '{{UPSTREAM_SHA}}' = $upstreamSha
+              '{{BEHIND_COUNT}}' = "$behindCount"
+              '{{MERGED_HEAD}}'  = $mergedHead
+              '{{SHORT_SHA}}'    = $shortSha
+              '{{COMMIT_LIST}}'  = $commitMarkdown
+              '{{COMPARE_URL}}'  = $compareUrl
+            }
+
+            $notice = Publish-AutoMergeNotice -Title $infoTitle -Body $infoBody -UpstreamSha $upstreamSha
+
+            $tplAutoSummary = @'
+          ## ✅ 已自動同步並合併原作者更新
+
+          - **已合併提交數：** {{BEHIND_COUNT}} 筆（原作者最新 `{{SHORT_SHA}}`）
+          - **本倉庫最新 `main`：** `{{MERGED_HEAD}}`
+          - **驗證結果：** `npm ci` ✅ · `npm run l10n:verify` ✅ · `npm test` ✅
+          - **程式碼差異：** [查看 Compare]({{COMPARE_URL}})
+          - **提醒 Issue：** {{ISSUE_URL}}
+
+          ### 已合併提交清單
+          {{COMMIT_LIST}}
+          '@
+            Write-Summary (Expand-Template -Template $tplAutoSummary -Values @{
+              '{{BEHIND_COUNT}}' = "$behindCount"
+              '{{SHORT_SHA}}'    = $shortSha
+              '{{MERGED_HEAD}}'  = $mergedHead
+              '{{COMPARE_URL}}'  = $compareUrl
+              '{{ISSUE_URL}}'    = $notice.Url
+              '{{COMMIT_LIST}}'  = $commitMarkdown
+            })
+
+            Write-Host "✅ 自動同步完成！已推送至 origin/main（$mergedHead）。"
+          } else {
+            Write-Host "auto_merge=false，推送同步分支 $syncBranch 並建立／更新 Pull Request..."
+            Assert-Native 'git' @('push', 'origin', $syncBranch, '--force') '推送同步分支失敗' | Out-Null
+
+            $prTitle = "🔄 同步原作者更新 (XerifeTech-code/xerife-teledisco @ $shortSha)"
+            $tplPr = @'
+          <!-- upstream-sha: {{UPSTREAM_SHA}} -->
+          ## 🔄 同步原作者更新（待審核合併）
+
+          本 Pull Request 合併自原作者倉庫 [XerifeTech-code/xerife-teledisco](https://github.com/XerifeTech-code/xerife-teledisco) 的 **{{BEHIND_COUNT}}** 筆新提交（`{{SHORT_SHA}}`），已通過所有自動化驗證：
+
+          - ✅ 無 Git 合併衝突
+          - ✅ `npm ci`
+          - ✅ `npm run l10n:verify`（中文在地化與文件校驗）
+          - ✅ `npm test`（全套自動化測試）
+
+          ### 📝 原作者新增提交
+          {{COMMIT_LIST}}
+
+          - **完整程式碼比較：** [查看 GitHub Diff 差異]({{COMPARE_URL}})
+
+          請檢視是否需要補充新功能的繁體／簡體中文翻譯後，再合併此 Pull Request。
+          '@
+            $prBody = Expand-Template -Template $tplPr -Values @{
+              '{{UPSTREAM_SHA}}' = $upstreamSha
+              '{{BEHIND_COUNT}}' = "$behindCount"
+              '{{SHORT_SHA}}'    = $shortSha
+              '{{COMMIT_LIST}}'  = $commitMarkdown
+              '{{COMPARE_URL}}'  = $compareUrl
+            }
+
+            $prBodyFile = Write-TempBody -Content $prBody
+            try {
+              $existingPrRes = Invoke-Native 'gh' @('pr', 'list', '--head', $syncBranch, '--state', 'open', '--json', 'number,url')
+              $existingPrs = @()
+              if ($existingPrRes.ExitCode -eq 0 -and -not [string]::IsNullOrWhiteSpace($existingPrRes.Output)) {
+                $parsedPrs = $existingPrRes.Output | ConvertFrom-Json
+                if ($null -ne $parsedPrs) { $existingPrs = @($parsedPrs) }
+              }
+
+              if ($existingPrs.Count -gt 0) {
+                $prNum = $existingPrs[0].number
+                $prUrl = $existingPrs[0].url
+                Assert-Native 'gh' @('pr', 'edit', "$prNum", '--title', $prTitle, '--body-file', $prBodyFile) '更新 Pull Request 失敗' | Out-Null
+                Write-Host "已更新現有 Pull Request #$prNum：$prUrl"
+              } else {
+                $createdPr = Assert-Native 'gh' @('pr', 'create', '--base', 'main', '--head', $syncBranch, '--title', $prTitle, '--label', 'upstream-sync', '--body-file', $prBodyFile) '建立 Pull Request 失敗'
+                $prUrl = ($createdPr.Output -split "`r?`n" | Select-Object -Last 1).Trim()
+                Write-Host "已建立 Pull Request：$prUrl"
+              }
+            } finally {
+              Remove-Item -Path $prBodyFile -Force -ErrorAction SilentlyContinue
+            }
+
+            $tplPrSummary = @'
+          ## 🔄 已建立上游同步 Pull Request（auto_merge=false）
+
+          - **原作者新提交數：** {{BEHIND_COUNT}} 筆（最新 `{{SHORT_SHA}}`）
+          - **驗證結果：** `npm ci` ✅ · `npm run l10n:verify` ✅ · `npm test` ✅
+          - **Pull Request：** {{PR_URL}}
+          - **程式碼差異：** [查看 Compare]({{COMPARE_URL}})
+          '@
+            Write-Summary (Expand-Template -Template $tplPrSummary -Values @{
+              '{{BEHIND_COUNT}}' = "$behindCount"
+              '{{SHORT_SHA}}'    = $shortSha
+              '{{PR_URL}}'       = $prUrl
+              '{{COMPARE_URL}}'  = $compareUrl
+            })
+          }

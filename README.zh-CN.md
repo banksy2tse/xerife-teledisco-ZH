@@ -56,6 +56,7 @@
 - [Telegram 官方 API 密钥](#telegram-官方-api-密钥)
 - [常见问题](#常见问题)
 - [中文本地化与语言脚本](#中文本地化与语言脚本)
+- [自动追踪与同步原作者更新](#自动追踪与同步原作者更新)
 - [从源码构建](#从源码构建)
 - [项目结构](#项目结构)
 - [安全性与隐私](#安全性与隐私)
@@ -218,6 +219,22 @@ Windows PowerShell 用户也可直接运行封装脚本：
 .\scripts\zh-l10n.ps1 -Restore       # 还原原始葡萄牙语
 ```
 
+## 自动追踪与同步原作者更新
+
+为确保本中文化仓库持续跟进原作者 [XerifeTech-code/xerife-teledisco](https://github.com/XerifeTech-code/xerife-teledisco) 的新功能与修复，同时避免意外破坏繁简中文本地化，本项目内置了自动化上游追踪与同步机制：
+
+1. **GitHub Actions 每日自动追踪（`.github/workflows/sync-upstream.yml`）：**
+   - 每日北京时间 **09:00（UTC+8）** 自动检查原作者 `main` 分支与标签，也可在 GitHub **Actions** 页面手动触发（可切换 `auto_merge` 决定是否在校验全部通过后自动合并至 `main`，或改为创建 Pull Request 供人工审核）。
+   - **镜像分支（`upstream-mirror`）：** 每次运行都会同步更新 `upstream-mirror` 分支，使其始终与原作者最新 `main` 保持一致，便于随时比对上游改动。
+   - **安全校验与冲突保护：** 检测到新提交时，会在 Windows 环境中自动尝试合并并运行 `npm run l10n:verify` 与 `npm test`；全部通过后才自动合并至 `main`（或创建 PR）并生成提醒 Issue。若出现合并冲突或校验失败，则会立即安全中止合并，并自动创建（不重复刷屏）带有 `upstream-sync` 标签的中文 Issue，附上代码差异链接、冲突文件列表以及可直接粘贴到 Antigravity 补齐汉化的提示词。
+2. **本地一键检查与同步脚本（`scripts/sync-upstream.ps1`）：**
+   Windows 用户也可随时在项目根目录手动检查或同步上游进度：
+   ```powershell
+   .\scripts\sync-upstream.ps1                # 安全只读：仅拉取 upstream 并显示新提交摘要（不修改工作区）
+   .\scripts\sync-upstream.ps1 -Merge         # 尝试安全合并 upstream/main，并运行 l10n:verify 与 npm test
+   .\scripts\sync-upstream.ps1 -Merge -Push   # 合并与全部校验通过后自动推送至 origin
+   ```
+
 ## 从源码构建
 
 需要 **Node.js 20+** 与 Windows 系统。
@@ -257,7 +274,8 @@ npm install
 | `src/sync.js`、`src/pastas.js` | 会话同步与“文件夹 = 私人频道”双向管理 |
 | `src/previas.js`、`src/miniaturas.js` | 预载缓存及后台图标／缩略图预加载器 |
 | `src/cifra.js` | 可选文件加密模块（密码保护密钥库、AES-256） |
-| `scripts/` | 中文文档与脚本本地化工具（`zh-l10n.js`、`zh-l10n.ps1` 及译文数据） |
+| `scripts/` | 中文文档与脚本本地化工具（`zh-l10n.js`、`zh-l10n.ps1`、译文数据）与上游同步脚本（`sync-upstream.ps1`） |
+| `.github/workflows/` | GitHub Actions 每日自动追踪与同步原作者更新工作流（`sync-upstream.yml`） |
 | `test/` | 自动化测试套件（`npm test`） |
 | `build/` | 应用图标、NSIS 安装脚本（WinFsp 与中文安装向导）及密钥写入脚本 |
 | `docs/imagens/` | 本 README 使用的界面截图与架构图 |
