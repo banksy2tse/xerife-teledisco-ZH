@@ -6,36 +6,37 @@
 //  2) mescla o índice entre computadores (merge de 3 vias: base, local, remoto).
 const path = require('path');
 const { keyOf } = require('./index-store');
+const i18n = require('./i18n');
 
 const PASTA_RAIZ = '/Telegram';
 
 const CATEGORIAS = [
-  ['Fotos', /^(jpe?g|png|gif|webp|bmp|heic|heif|tiff?|svg|ico|raw|cr2|nef|dng|psd)$/],
-  ['Vídeos', /^(mp4|mkv|avi|mov|wmv|flv|webm|m4v|3gp|ts|mts|m2ts|mpe?g|vob)$/],
-  ['Músicas', /^(mp3|wav|flac|aac|ogg|oga|opus|m4a|wma|aiff?|mid|midi)$/],
-  ['Documentos', /^(pdf|docx?|xlsx?|xlsm|pptx?|txt|rtf|odt|ods|odp|csv|epub|mobi|azw3?|md|json|xml|html?|srt|ass)$/],
-  ['Programas', /^(exe|msi|msix|appx|apk|apks|xapk|apkm|aab|dmg|pkg|deb|rpm|appimage|bat|cmd|ps1|jar|sh|reg)$/],
-  ['Compactados', /^(zip|rar|7z|tar|gz|tgz|bz2|xz|zst|iso|img|cab)$/],
+  ['sync.cat.photos', /^(jpe?g|png|gif|webp|bmp|heic|heif|tiff?|svg|ico|raw|cr2|nef|dng|psd)$/],
+  ['sync.cat.videos', /^(mp4|mkv|avi|mov|wmv|flv|webm|m4v|3gp|ts|mts|m2ts|mpe?g|vob)$/],
+  ['sync.cat.music', /^(mp3|wav|flac|aac|ogg|oga|opus|m4a|wma|aiff?|mid|midi)$/],
+  ['sync.cat.documents', /^(pdf|docx?|xlsx?|xlsm|pptx?|txt|rtf|odt|ods|odp|csv|epub|mobi|azw3?|md|json|xml|html?|srt|ass)$/],
+  ['sync.cat.programs', /^(exe|msi|msix|appx|apk|apks|xapk|apkm|aab|dmg|pkg|deb|rpm|appimage|bat|cmd|ps1|jar|sh|reg)$/],
+  ['sync.cat.archives', /^(zip|rar|7z|tar|gz|tgz|bz2|xz|zst|iso|img|cab)$/],
 ];
 
 function categoria(nome, mime) {
   const ext = path.extname(nome || '').slice(1).toLowerCase();
-  for (const [cat, re] of CATEGORIAS) if (re.test(ext)) return cat;
+  for (const [catKey, re] of CATEGORIAS) if (re.test(ext)) return i18n.t(catKey);
   const m = String(mime || '');
-  if (m.startsWith('image/')) return 'Fotos';
-  if (m.startsWith('video/')) return 'Vídeos';
-  if (m.startsWith('audio/')) return 'Músicas';
-  if (/pdf|msword|officedocument|text\//.test(m)) return 'Documentos';
-  if (/android\.package|msdownload|x-msi/.test(m)) return 'Programas';
-  if (/zip|rar|7z|compressed|tar/.test(m)) return 'Compactados';
-  return 'Outros';
+  if (m.startsWith('image/')) return i18n.t('sync.cat.photos');
+  if (m.startsWith('video/')) return i18n.t('sync.cat.videos');
+  if (m.startsWith('audio/')) return i18n.t('sync.cat.music');
+  if (/pdf|msword|officedocument|text\//.test(m)) return i18n.t('sync.cat.documents');
+  if (/android\.package|msdownload|x-msi/.test(m)) return i18n.t('sync.cat.programs');
+  if (/zip|rar|7z|compressed|tar/.test(m)) return i18n.t('sync.cat.archives');
+  return i18n.t('sync.cat.other');
 }
 
 /** Nome válido no Windows. */
 function nomeSeguro(s, padrao) {
   let n = String(s || '').replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').replace(/\s+/g, ' ').trim().replace(/[. ]+$/, '');
   if (/^(con|prn|aux|nul|com\d|lpt\d)(\..*)?$/i.test(n)) n = '_' + n;
-  if (!n) n = padrao || 'sem nome';
+  if (!n) n = padrao || i18n.t('sync.unnamed');
   if (n.length > 150) { const ext = path.extname(n).slice(0, 12); n = n.slice(0, 150 - ext.length) + ext; }
   return n;
 }
@@ -61,7 +62,7 @@ async function importarConversas(tg, index, conversas, { log, progresso, cancela
   let total = 0;
   for (const c of conversas) {
     if (cancelado && cancelado()) break;
-    const pasta = `${PASTA_RAIZ}/${nomeSeguro(c.title, 'Conversa')}`;
+    const pasta = `${PASTA_RAIZ}/${nomeSeguro(c.title, i18n.t('sync.defaultChatName'))}`;
     const ck = chaveDoRef(c.ref);
     let maior = c.lastId || 0, novos = 0, vistos = 0;
     if (progresso) progresso({ conversa: c.title, novos: 0, vistos: 0 });
@@ -72,7 +73,7 @@ async function importarConversas(tg, index, conversas, { log, progresso, cancela
       if (!info || conhecidas.has(ck + ':' + msg.id)) continue;
       const dir = `${pasta}/${categoria(info.name, info.mime)}`;
       index.mkdirp(dir, true);
-      const p = caminhoLivre(index, `${dir}/${nomeSeguro(info.name, 'arquivo_' + msg.id)}`);
+      const p = caminhoLivre(index, `${dir}/${nomeSeguro(info.name, `${i18n.t('telegram.prefixFile')}_${msg.id}`)}`);
       const parte = { msgId: msg.id, size: info.size, chat: c.ref };
       if (info.thumb) parte.thumb = info.thumb;
       index.putFile(p, { size: info.size, parts: [parte], mtime: (msg.date || 0) * 1000 || Date.now() });
@@ -83,7 +84,7 @@ async function importarConversas(tg, index, conversas, { log, progresso, cancela
     c.lastId = maior;
     c.sinc = Date.now();
     index.changed();
-    if (log) log(`Sincronização: ${c.title} -> ${novos} arquivo(s) novo(s).`);
+    if (log) log(i18n.t('sync.importedChat', { title: c.title, count: novos }));
   }
   return total;
 }

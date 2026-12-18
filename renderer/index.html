@@ -1,229 +1,270 @@
 <!doctype html>
-<html lang="pt-BR">
+<html lang="zh-TW">
 <head>
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Xerife TeleDisco</title>
+<title>Xerife TeleDisco — Telegram 雲端硬碟</title>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <aside class="lateral">
   <div class="marca">
     <img src="../assets/icon.png" alt="">
-    <div><b>TeleDisco</b><small>Telegram como HD</small></div>
+    <div><b data-i18n="brand.name">TeleDisco</b><small data-i18n="brand.tagline">把 Telegram 當硬碟用</small></div>
   </div>
   <nav>
-    <button class="nav ativo" data-tela="unidade">Unidade</button>
-    <button class="nav" data-tela="sync">Sincronizar</button>
-    <button class="nav" data-tela="opcoes">Opções</button>
-    <button class="nav" data-tela="registro">Registro</button>
+    <button class="nav ativo" data-tela="unidade" data-i18n="nav.drive">磁碟機</button>
+    <button class="nav" data-tela="sync" data-i18n="nav.sync">同步</button>
+    <button class="nav" data-tela="opcoes" data-i18n="nav.options">選項</button>
+    <button class="nav" data-tela="registro" data-i18n="nav.log">紀錄</button>
   </nav>
   <div class="usuario" id="usuario"></div>
   <footer>
-    Criado por <b>Xerife Tech</b><br>
-    <a href="#" id="lnkYt">YouTube @xerifetech</a> · <a href="#" id="lnkTg">Telegram</a>
+    <span data-i18n-html="footer.createdByHtml">由 <b>Xerife Tech</b> 打造</span><br>
+    <a href="#" id="lnkYt" data-i18n="footer.youtube">YouTube @xerifetech</a> · <a href="#" id="lnkTg" data-i18n="footer.telegram">Telegram</a>
   </footer>
 </aside>
 
 <main>
-  <!-- Login: QR Code ou telefone -->
+  <!-- Login: QR Code or phone -->
   <section id="telaLogin" class="tela oculto">
-    <h1>Entrar no <span class="neon">Telegram</span></h1>
-    <p class="sub">Depois do login é tudo automático: o canal privado <b>Xerife TeleDisco</b> é criado na sua conta e a unidade é montada.</p>
-    <div class="aviso beta">⚠️ <b>Versão de testes.</b> O TeleDisco ainda está sendo testado: use só com arquivos que você tem cópia em outro lugar. Nada de colocar aqui seus únicos arquivos pessoais ou importantes por enquanto.</div>
-    <p class="erro-inline oculto" id="semChave">Esta cópia do TeleDisco está incompleta (sem a chave do app). Baixe de novo pelo canal Xerife Tech.</p>
+    <div class="login-topo">
+      <h1 data-i18n-html="login.titleHtml">登入 <span class="neon">Telegram</span></h1>
+      <label class="idioma-seletor">
+        <span data-i18n="lang.label">介面語言</span>
+        <select id="seletorIdiomaLogin" data-i18n-aria-label="lang.label" aria-label="介面語言">
+          <option value="zh-TW">繁體中文</option>
+          <option value="zh-CN">简体中文</option>
+          <option value="pt-BR">Português (BR)</option>
+        </select>
+      </label>
+    </div>
+    <p class="sub" data-i18n-html="login.subtitleHtml">登入後一切自動完成：系統會在您的帳號建立私人頻道 <b>Xerife TeleDisco</b>，並自動掛載虛擬磁碟機。</p>
+    <div class="aviso beta" data-i18n-html="beta.warningHtml">⚠️ <b>測試版本。</b> TeleDisco 仍在測試階段：請僅用於已在其他地方備份的檔案，目前切勿將唯一的重要或個人檔案存放在此。</div>
+    <p class="erro-inline oculto" id="semChave" data-i18n="login.missingKey">此份 TeleDisco 副本不完整（缺少應用程式金鑰）。請從 Xerife Tech 頻道重新下載。</p>
     <div class="cartao oculto" id="passoReconectando">
-      <h2>Entrando na sua conta...</h2>
-      <p class="dica" id="dicaReconectando">Usando o login salvo. Não precisa escanear de novo.</p>
+      <h2 data-i18n="login.reconnectingTitle">正在登入您的帳號…</h2>
+      <p class="dica" id="dicaReconectando" data-i18n="login.reconnectingHint">正在使用已儲存的登入工作階段，無需重新掃描。</p>
       <div class="barra"><i class="anda"></i></div>
-      <div class="acoes"><button class="sec" id="btOutraConta">Entrar com outra conta</button></div>
+      <div class="acoes"><button class="sec" id="btOutraConta" data-i18n="login.otherAccount">使用其他帳號登入</button></div>
     </div>
     <div class="abas" id="abas">
-      <button class="aba ativo" data-aba="qr">QR Code</button>
-      <button class="aba" data-aba="tel">Telefone</button>
+      <button class="aba ativo" data-aba="qr" data-i18n="login.tabQr">QR Code 掃碼</button>
+      <button class="aba" data-aba="tel" data-i18n="login.tabPhone">手機號碼</button>
     </div>
     <div class="cartao qrcartao" id="passoQr">
-      <div class="qrbox"><img id="qrImg" alt="QR Code de login"><div id="qrCarregando" class="qrcarr">Gerando QR Code…</div></div>
+      <div class="qrbox"><img id="qrImg" data-i18n-alt="login.qrAlt" alt="登入 QR Code"><div id="qrCarregando" class="qrcarr" data-i18n="login.qrGenerating">正在產生 QR Code…</div></div>
       <ol class="passos">
-        <li>Abra o <b>Telegram</b> no celular.</li>
-        <li>Vá em <b>Configurações → Dispositivos → Conectar dispositivo</b>.</li>
-        <li>Aponte a câmera para este QR Code.</li>
+        <li data-i18n-html="login.qrStep1Html">在手機上開啟 <b>Telegram</b>。</li>
+        <li data-i18n-html="login.qrStep2Html">前往 <b>設定 → 裝置 → 連結桌面裝置</b>。</li>
+        <li data-i18n-html="login.qrStep3Html">將相機對準此 QR Code 進行掃描。</li>
       </ol>
     </div>
     <div class="cartao oculto" id="passoTel">
-      <h2>Seu número</h2>
-      <label>Seu número do Telegram (com DDD)<input id="tel" placeholder="+55 00 00000-0000" inputmode="tel" autocomplete="off"></label>
+      <h2 data-i18n="login.phoneTitle">您的手機號碼</h2>
+      <label><span data-i18n="login.phoneLabel">您的 Telegram 手機號碼（含國碼）</span><input id="tel" data-i18n-placeholder="login.phonePlaceholder" placeholder="+886 912 345 678" inputmode="tel" autocomplete="off"></label>
       <p class="dica" id="telPrevia"></p>
-      <div class="acoes"><button class="prim" id="btCodigo">Enviar código</button></div>
+      <div class="acoes"><button class="prim" id="btCodigo" data-i18n="login.sendCode">傳送驗證碼</button></div>
     </div>
     <div class="cartao oculto" id="passoCod">
-      <h2>Código</h2>
-      <p class="dica" id="dicaCod">Digite o código que chegou no app do Telegram.</p>
-      <label>Código<input id="cod" inputmode="numeric" maxlength="8" placeholder="12345"></label>
-      <div class="acoes"><button class="prim" id="btEntrar">Entrar</button><button class="sec" id="btVoltarTel">Voltar</button></div>
+      <h2 data-i18n="login.codeTitle">驗證碼</h2>
+      <p class="dica" id="dicaCod" data-i18n="login.codeHintDefault">請輸入 Telegram 應用程式中收到的驗證碼。</p>
+      <label><span data-i18n="login.codeLabel">驗證碼</span><input id="cod" inputmode="numeric" maxlength="8" data-i18n-placeholder="login.codePlaceholder" placeholder="12345"></label>
+      <div class="acoes"><button class="prim" id="btEntrar" data-i18n="login.signIn">登入</button><button class="sec" id="btVoltarTel" data-i18n="login.back">返回</button></div>
     </div>
     <div class="cartao oculto" id="passoSenha">
-      <h2>Verificação em duas etapas</h2>
-      <p class="dica">Sua conta tem senha de duas etapas. Digite-a para concluir.</p>
-      <label>Senha da nuvem do Telegram<input id="senha" type="password" autocomplete="off"></label>
-      <div class="acoes"><button class="prim" id="btSenha">Confirmar</button></div>
+      <h2 data-i18n="login.twoFactorTitle">兩步驟驗證</h2>
+      <p class="dica" data-i18n="login.twoFactorHint">您的帳號已啟用兩步驟驗證密碼，請輸入密碼以完成登入。</p>
+      <label><span data-i18n="login.twoFactorLabel">Telegram 雲端密碼</span><input id="senha" type="password" autocomplete="off"></label>
+      <div class="acoes"><button class="prim" id="btSenha" data-i18n="login.confirm">確認</button></div>
     </div>
   </section>
 
-  <!-- Painel -->
+  <!-- Drive Dashboard -->
   <section id="telaUnidade" class="tela oculto">
-    <div class="aviso beta">⚠️ <b>Versão de testes.</b> O TeleDisco ainda está sendo testado: use só com arquivos que você tem cópia em outro lugar. Nada de colocar aqui seus únicos arquivos pessoais ou importantes por enquanto.</div>
+    <div class="aviso beta" data-i18n-html="beta.warningHtml">⚠️ <b>測試版本。</b> TeleDisco 仍在測試階段：請僅用於已在其他地方備份的檔案，目前切勿將唯一的重要或個人檔案存放在此。</div>
     <div class="disco" id="disco">
       <div class="disco-icone"><img src="../assets/icon.png" alt=""></div>
       <div class="disco-info">
-        <h1 id="discoTitulo">TeleDisco</h1>
-        <p id="discoSub" class="sub">Desmontado</p>
-        <div class="barra"><i style="width:2%"></i></div>
-        <small id="discoUso">∞ livre</small>
+        <h1 id="discoTitulo" data-i18n="drive.title">TeleDisco</h1>
+        <p id="discoSub" class="sub" data-i18n="drive.statusUnmounted">未掛載</p>
+        <div class="barra"><i class="barra-uso"></i></div>
+        <small id="discoUso" data-i18n="drive.usageDefault">∞ 可用空間</small>
       </div>
       <div class="disco-acoes">
-        <label class="letra">Letra<select id="letra"></select></label>
-        <button class="prim" id="btMontar">Montar unidade</button>
-        <button class="sec oculto" id="btAbrir">Abrir no Explorador</button>
-        <button class="sec oculto" id="btDesmontar">Desmontar</button>
+        <label class="letra"><span data-i18n="drive.letterLabel">磁碟機代號</span><select id="letra"></select></label>
+        <button class="prim" id="btMontar" data-i18n="drive.mountBtn">掛載磁碟機</button>
+        <button class="sec oculto" id="btAbrir" data-i18n="drive.openExplorerBtn">在檔案總管開啟</button>
+        <button class="sec oculto" id="btDesmontar" data-i18n="drive.unmountBtn">卸載</button>
       </div>
     </div>
 
     <div class="grade">
-      <div class="numero"><b id="nArq">0</b><span>arquivos</span></div>
-      <div class="numero"><b id="nPastas">0</b><span>pastas</span></div>
-      <div class="numero"><b id="nUso">0 B</b><span>no Telegram</span></div>
-      <div class="numero"><b id="nModo">—</b><span>modo</span></div>
+      <div class="numero"><b id="nArq">0</b><span data-i18n="drive.statFiles">個檔案</span></div>
+      <div class="numero"><b id="nPastas">0</b><span data-i18n="drive.statFolders">個資料夾</span></div>
+      <div class="numero"><b id="nUso">0 B</b><span data-i18n="drive.statOnTelegram">Telegram 已用空間</span></div>
+      <div class="numero"><b id="nModo">—</b><span data-i18n="drive.statMode">掛載模式</span></div>
     </div>
 
     <div class="cartao">
-      <h2>Transferências</h2>
-      <div id="atividade" class="atividade"><p class="vazio">Nenhuma transferência agora.</p></div>
+      <h2 data-i18n="drive.transfersTitle">傳輸活動</h2>
+      <div id="atividade" class="atividade"><p class="vazio" data-i18n="drive.transfersEmpty">目前沒有傳輸中的項目。</p></div>
     </div>
     <div class="aviso oculto" id="avisoWinfsp">
-      <span>Falta o componente <b>WinFsp</b>: sem ele a unidade só aceita arquivos de até 50 MB. Ele já vem junto com o TeleDisco, é só instalar (o Windows vai pedir permissão).</span>
-      <button class="prim" id="btWinfsp">Instalar WinFsp</button>
+      <span data-i18n-html="drive.winfspWarningHtml">缺少 <b>WinFsp</b> 元件：沒有它時，磁碟機僅支援最大 50 MB 的檔案。TeleDisco 已內附此元件，直接安裝即可（Windows 會要求系統管理員權限）。</span>
+      <button class="prim" id="btWinfsp" data-i18n="drive.installWinfspBtn">安裝 WinFsp</button>
     </div>
   </section>
 
+  <!-- Sync -->
   <section id="telaSync" class="tela oculto">
-    <h1>Sincronizar</h1>
-    <p class="sub">Traz para a unidade os arquivos que você já tem no Telegram, organizados em pastas. Nada é reenviado nem ocupa espaço extra.</p>
+    <h1 data-i18n="sync.title">同步</h1>
+    <p class="sub" data-i18n="sync.subtitle">將您已在 Telegram 上的檔案整理成資料夾並匯入磁碟機。不會重複上傳，也不會佔用額外空間。</p>
     <div class="cartao">
-      <h2>Como fica na unidade</h2>
-      <p class="dica caminho">TeleDisco\Telegram\<b>Nome da conversa</b>\Fotos · Vídeos · Músicas · Documentos · Programas · Compactados · Outros</p>
-      <p class="dica">Apagar um arquivo dessa pasta tira ele só da unidade: a mensagem original continua no Telegram. Figurinhas, GIFs, áudios de voz e vídeos redondos ficam de fora.</p>
-      <div class="sync-status" id="syncStatus">Ainda não sincronizado.</div>
+      <h2 data-i18n="sync.layoutTitle">磁碟機中的目錄結構</h2>
+      <p class="dica caminho" data-i18n-html="sync.layoutPathHtml">TeleDisco\Telegram\<b>對話名稱</b>\照片 · 影片 · 音樂 · 文件 · 應用程式 · 壓縮檔 · 其他</p>
+      <p class="dica" data-i18n="sync.layoutHint">刪除此資料夾中的檔案只會從磁碟機移除，原始訊息仍會保留在 Telegram 中。貼圖、GIF、語音訊息與圓形視訊訊息不會納入同步。</p>
+      <div class="sync-status" id="syncStatus" data-i18n="sync.statusInitial">尚未同步。</div>
       <div class="barra oculto" id="syncBarra"><i class="anda"></i></div>
       <div class="acoes">
-        <button class="prim" id="btSincronizar">Sincronizar agora</button>
+        <button class="prim" id="btSincronizar" data-i18n="sync.syncNowBtn">立即同步</button>
       </div>
-      <h2>Agenda</h2>
-      <label class="chave"><input type="checkbox" id="optSyncAuto"> Sincronizar sozinho</label>
+      <h2 data-i18n="sync.scheduleTitle">自動排程</h2>
+      <label class="chave"><input type="checkbox" id="optSyncAuto"> <span data-i18n="sync.autoSyncLabel">自動同步</span></label>
       <div class="linha" id="agenda">
-        <label>Quando<select id="syncModo"><option value="intervalo">A cada intervalo</option><option value="horario">Todo dia no horário</option></select></label>
-        <label id="lblIntervalo">Intervalo<select id="syncIntervalo">
-          <option value="5">5 minutos</option><option value="15">15 minutos</option><option value="30">30 minutos</option><option value="60">1 hora</option>
-          <option value="120">2 horas</option><option value="360">6 horas</option><option value="720">12 horas</option><option value="1440">1 vez por dia</option>
+        <label><span data-i18n="sync.whenLabel">執行方式</span><select id="syncModo">
+          <option value="intervalo" data-i18n="sync.modeInterval">固定間隔</option>
+          <option value="horario" data-i18n="sync.modeTime">每天固定時間</option>
         </select></label>
-        <label id="lblHorario" class="oculto">Horário<input type="time" id="syncHorario" value="03:00"></label>
+        <label id="lblIntervalo"><span data-i18n="sync.intervalLabel">同步間隔</span><select id="syncIntervalo">
+          <option value="5" data-i18n="sync.interval5m">5 分鐘</option>
+          <option value="15" data-i18n="sync.interval15m">15 分鐘</option>
+          <option value="30" data-i18n="sync.interval30m">30 分鐘</option>
+          <option value="60" data-i18n="sync.interval60m">1 小時</option>
+          <option value="120" data-i18n="sync.interval120m">2 小時</option>
+          <option value="360" data-i18n="sync.interval360m">6 小時</option>
+          <option value="720" data-i18n="sync.interval720m">12 小時</option>
+          <option value="1440" data-i18n="sync.interval1440m">每天 1 次</option>
+        </select></label>
+        <label id="lblHorario" class="oculto"><span data-i18n="sync.timeLabel">時間</span><input type="time" id="syncHorario" value="03:00"></label>
       </div>
-      <div class="acoes"><button class="sec" id="btSalvarAgenda">Salvar agenda</button></div>
+      <div class="acoes"><button class="sec" id="btSalvarAgenda" data-i18n="sync.saveScheduleBtn">儲存排程</button></div>
       <p class="dica" id="syncProxima"></p>
     </div>
     <div class="cartao">
-      <h2>Pastas = canais privados</h2>
-      <p class="dica">Cada pasta que você cria na unidade (fora da pasta Telegram) vira um <b>canal privado</b> com o mesmo nome, e os arquivos dela ficam guardados lá. E cada canal privado que você criar no Telegram, até pelo celular, vira uma pasta aqui. O que você enviar no canal aparece na pasta, e o que apagar no canal some da pasta. Renomear a pasta renomeia o canal.</p>
-      <p class="dica">Apagar a pasta inteira só tira ela da unidade: o canal continua no Telegram, com tudo, e você traz de volta aqui.</p>
-      <div class="convs" id="listaPastas"><p class="vazio">Nenhuma pasta ainda. Crie uma pasta na unidade ou um canal privado no Telegram.</p></div>
+      <h2 data-i18n="sync.foldersTitle">資料夾 = 私人頻道</h2>
+      <p class="dica" data-i18n-html="sync.foldersDesc1Html">您在磁碟機中建立的每個資料夾（Telegram 資料夾以外），都會成為一個同名的<b>私人頻道</b>並儲存其中的檔案；而在 Telegram（包含手機端）建立的私人頻道，也會自動對應成這裡的資料夾。在頻道傳送檔案會出現在資料夾中，刪除則同步移除，重新命名資料夾也會同步重新命名頻道。</p>
+      <p class="dica" data-i18n="sync.foldersDesc2">刪除整個資料夾只會將其從磁碟機移除：原頻道與檔案仍完整保留在 Telegram，您隨時可以從這裡復原。</p>
+      <div class="convs" id="listaPastas"><p class="vazio" data-i18n="sync.foldersEmpty">目前還沒有資料夾。請在磁碟機建立資料夾，或在 Telegram 建立私人頻道。</p></div>
     </div>
     <div class="cartao">
-      <h2>Conversas para sincronizar</h2>
-      <p class="dica">Marque de onde trazer os arquivos (vão para a pasta Telegram). Seus canais privados não aparecem aqui porque já viram pastas.</p>
+      <h2 data-i18n="sync.chatsTitle">選擇要同步的對話</h2>
+      <p class="dica" data-i18n="sync.chatsHint">勾選要匯入檔案的對話（將放在 Telegram 資料夾內）。您的私人頻道不會列於此處，因為它們已自動成為資料夾。</p>
       <div class="linha">
-        <input id="filtroConv" placeholder="Procurar conversa..." spellcheck="false">
-        <button class="sec" id="btMarcarMeus">Só os meus</button>
-        <button class="sec" id="btDesmarcar">Desmarcar todos</button>
+        <input id="filtroConv" data-i18n-placeholder="sync.chatsSearchPlaceholder" placeholder="搜尋對話…" spellcheck="false">
+        <button class="sec" id="btMarcarMeus" data-i18n="sync.chatsOnlyMineBtn">僅選我的</button>
+        <button class="sec" id="btDesmarcar" data-i18n="sync.chatsUncheckAllBtn">全部取消</button>
       </div>
-      <div class="convs" id="listaConv"><p class="vazio">Abra esta aba conectado para carregar suas conversas.</p></div>
-      <div class="acoes"><button class="sec" id="btSalvarConv">Salvar escolha</button></div>
+      <div class="convs" id="listaConv"><p class="vazio" data-i18n="sync.chatsNeedConnect">請在連線後開啟此分頁以載入您的對話清單。</p></div>
+      <div class="acoes"><button class="sec" id="btSalvarConv" data-i18n="sync.saveChatsBtn">儲存選擇</button></div>
     </div>
     <div class="cartao">
-      <h2>Outros computadores</h2>
-      <p class="dica">Instale o TeleDisco no outro computador e entre com a <b>mesma conta</b>. A unidade aparece igual, com as mesmas pastas e arquivos. O que você muda em um computador aparece no outro em cerca de 1 minuto.</p>
-      <div class="acoes"><button class="sec" id="btBuscar">Buscar mudanças agora</button></div>
+      <h2 data-i18n="sync.otherPcsTitle">其他電腦同步</h2>
+      <p class="dica" data-i18n-html="sync.otherPcsDescHtml">在另一台電腦安裝 TeleDisco 並登入<b>相同帳號</b>，磁碟機便會顯示完全相同的資料夾與檔案。在一台電腦所做的變更約 1 分鐘內就會出現在另一台電腦。</p>
+      <div class="acoes"><button class="sec" id="btBuscar" data-i18n="sync.fetchChangesBtn">立即檢查變更</button></div>
     </div>
   </section>
 
+  <!-- Options -->
   <section id="telaOpcoes" class="tela oculto">
-    <h1>Opções</h1>
-    <div class="cartao">
-      <label class="chave"><input type="checkbox" id="optAutoMount"> Montar a unidade automaticamente ao abrir</label>
-      <label class="chave"><input type="checkbox" id="optAutoStart"> Iniciar com o Windows (minimizado na bandeja)</label>
-      <h2>Como a cópia vai para o Telegram</h2>
-      <label class="chave opcao"><input type="radio" name="modoEnvio" value="direto"><span><b>Envio direto (recomendado)</b><br><small>O arquivo vai direto para o Telegram enquanto você copia. Nada é guardado no disco C:. A janela de cópia do Windows anda no ritmo real do envio, então pode demorar mais.</small></span></label>
-      <label class="chave opcao"><input type="radio" name="modoEnvio" value="cache"><span><b>Com cache no disco</b><br><small>A cópia termina rápido e o envio continua em segundo plano. Também deixa editar arquivos direto na unidade (Word, Excel). Ocupa espaço na pasta do cache.</small></span></label>
-      <label id="lblCache" class="oculto">Tamanho máximo do cache de envio (GB)<input id="optCache" type="number" min="1" max="500"></label>
-      <h2>Cache de carregamento (ícones e miniaturas)</h2>
-      <p class="dica">Guarda só o começo de cada arquivo (o que o Windows usa para miniaturas e informações), para as pastas abrirem rápido. Escolha quanto espaço ele pode usar.</p>
-      <label>Tamanho máximo<select id="optPrevias">
-        <option value="0">Desligado (não guarda nada)</option><option value="256">256 MB</option><option value="512">512 MB</option><option value="1024">1 GB</option>
-        <option value="2048">2 GB</option><option value="5120">5 GB</option><option value="10240">10 GB</option>
-      </select></label>
-      <p class="dica" id="infoPrevias"></p>
-      <h2>Pasta do cache</h2>
-      <p class="dica">Para não ocupar o disco C:, coloque o cache em outro disco (ex.: D:).</p>
-      <p class="dica caminho" id="infoPastaCache"></p>
-      <div class="acoes"><button class="sec" id="btPastaCache">Escolher outra pasta...</button><button class="sec" id="btPastaPadrao">Usar a pasta padrão</button></div>
-      <h2>Ícones e miniaturas</h2>
-      <label class="chave"><input type="checkbox" id="optMiniaturas"> Pré-carregar ícones e miniaturas de toda a unidade em segundo plano</label>
-      <p class="dica">Prepara aos poucos, sem atrapalhar, os ícones de programas e as miniaturas de fotos, vídeos, PDF, livros e documentos. O Windows guarda tudo, então as pastas já abrem com os ícones prontos — até depois de reiniciar. A pasta que você abre passa na frente.</p>
-      <p class="dica" id="infoMiniaturas"></p>
-      <div class="acoes"><button class="prim" id="btSalvarOpc">Salvar</button><button class="sec" id="btLimparPrevias">Limpar cache de carregamento</button></div>
+    <h1 data-i18n="options.title">選項</h1>
+    <div class="cartao idioma-cartao">
+      <h2 data-i18n="lang.sectionTitle">介面語言</h2>
+      <p class="dica" data-i18n="lang.sectionHint">切換應用程式介面與系統匣顯示語言，立即生效且無需重新啟動。</p>
+      <div class="linha">
+        <label class="idioma-campo">
+          <span data-i18n="lang.label">介面語言</span>
+          <select id="seletorIdiomaOpcoes" data-i18n-aria-label="lang.label" aria-label="介面語言">
+            <option value="zh-TW">繁體中文</option>
+            <option value="zh-CN">简体中文</option>
+            <option value="pt-BR">Português (BR)</option>
+          </select>
+        </label>
+      </div>
     </div>
     <div class="cartao">
-      <h2>Criptografia dos arquivos (opcional)</h2>
-      <p class="dica">Vem desligada. Ligando, cada arquivo que você enviar é <b>cifrado aqui no seu computador</b> (AES-256) antes de ir para o Telegram. Lá fica só um arquivo embaralhado com nome aleatório: <b>ninguém consegue abrir</b>, nem o próprio Telegram, nem quem entrar na sua conta. Só abre pelo TeleDisco, com a sua conta e a sua senha de criptografia.</p>
-      <div class="aviso">Se você esquecer essa senha, os arquivos cifrados não podem ser recuperados por ninguém. E eles não abrem pelo app do Telegram no celular, só pelo TeleDisco. Os arquivos que já estão na unidade não mudam: vale para os próximos envios.</div>
+      <label class="chave"><input type="checkbox" id="optAutoMount"> <span data-i18n="options.autoMount">啟動時自動掛載磁碟機</span></label>
+      <label class="chave"><input type="checkbox" id="optAutoStart"> <span data-i18n="options.autoStart">隨 Windows 開機自動啟動（最小化至系統匣）</span></label>
+      <h2 data-i18n="options.uploadModeTitle">檔案上傳至 Telegram 的方式</h2>
+      <label class="chave opcao"><input type="radio" name="modoEnvio" value="direto"><span><b data-i18n="options.uploadDirectTitle">直接上傳（建議）</b><br><small data-i18n="options.uploadDirectDesc">複製檔案時會即時串流上傳至 Telegram，不會在 C 槽留下暫存檔。Windows 複製視窗的進度會反映實際上傳速度，因此可能感覺較慢。</small></span></label>
+      <label class="chave opcao"><input type="radio" name="modoEnvio" value="cache"><span><b data-i18n="options.uploadCacheTitle">使用本機磁碟快取</b><br><small data-i18n="options.uploadCacheDesc">複製會快速完成，並於背景持續上傳；同時支援直接在磁碟機內編輯檔案（如 Word、Excel）。此模式會佔用快取資料夾的磁碟空間。</small></span></label>
+      <label id="lblCache" class="oculto"><span data-i18n="options.uploadCacheMaxGB">上傳快取上限（GB）</span><input id="optCache" type="number" min="1" max="500"></label>
+      <h2 data-i18n="options.previewCacheTitle">載入快取（圖示與縮圖）</h2>
+      <p class="dica" data-i18n="options.previewCacheDesc">僅快取每個檔案的開頭片段（Windows 產生縮圖與檔案資訊所需部分），讓資料夾開啟更迅速。請選擇可使用的空間上限。</p>
+      <label><span data-i18n="options.previewCacheMaxLabel">上限容量</span><select id="optPrevias">
+        <option value="0" data-i18n="options.previewCacheOffOption">關閉（不儲存快取）</option>
+        <option value="256">256 MB</option>
+        <option value="512">512 MB</option>
+        <option value="1024">1 GB</option>
+        <option value="2048">2 GB</option>
+        <option value="5120">5 GB</option>
+        <option value="10240">10 GB</option>
+      </select></label>
+      <p class="dica" id="infoPrevias"></p>
+      <h2 data-i18n="options.cacheFolderTitle">快取資料夾</h2>
+      <p class="dica" data-i18n="options.cacheFolderDesc">為避免佔用 C 槽空間，可將快取資料夾改至其他磁碟（例如 D 槽）。</p>
+      <p class="dica caminho" id="infoPastaCache"></p>
+      <div class="acoes"><button class="sec" id="btPastaCache" data-i18n="options.chooseCacheFolderBtn">選擇其他資料夾…</button><button class="sec" id="btPastaPadrao" data-i18n="options.useDefaultFolderBtn">使用預設資料夾</button></div>
+      <h2 data-i18n="options.thumbsTitle">圖示與縮圖</h2>
+      <label class="chave"><input type="checkbox" id="optMiniaturas"> <span data-i18n="options.thumbsPreloadLabel">在背景預先載入整個磁碟機的圖示與縮圖</span></label>
+      <p class="dica" data-i18n="options.thumbsDesc">會在不干擾使用的情況下，逐步準備程式圖示及照片、影片、PDF、電子書與文件的縮圖。Windows 會保留快取，即使重開機後開啟資料夾也能立即顯示圖示；您開啟的資料夾會優先處理。</p>
+      <p class="dica" id="infoMiniaturas"></p>
+      <div class="acoes"><button class="prim" id="btSalvarOpc" data-i18n="options.saveBtn">儲存</button><button class="sec" id="btLimparPrevias" data-i18n="options.clearPreviewCacheBtn">清除載入快取</button></div>
+    </div>
+    <div class="cartao">
+      <h2 data-i18n="encryption.title">檔案加密（選用）</h2>
+      <p class="dica" data-i18n-html="encryption.descHtml">預設關閉。啟用後，您上傳的每個檔案都會在傳送至 Telegram 前，先在<b>您的電腦本機以 AES-256 加密</b>。Telegram 上只會保存隨機檔名的密文：<b>任何人都無法開啟</b>，包含 Telegram 官方或取得您帳號的人，只有透過 TeleDisco 搭配您的帳號與加密密碼才能解密讀取。</p>
+      <div class="aviso" data-i18n="encryption.warning">若忘記此密碼，任何人都無法復原已加密的檔案；且加密檔案無法在手機版 Telegram 開啟，只能透過 TeleDisco 讀取。此設定不影響磁碟機內既有檔案，僅套用於之後上傳的檔案。</div>
       <p class="dica" id="cifraStatus"></p>
       <div id="cifraNova" class="oculto">
         <div class="linha">
-          <label>Crie uma senha (mínimo 6 caracteres)<input type="password" id="cifraSenha1" autocomplete="new-password"></label>
-          <label>Repita a senha<input type="password" id="cifraSenha2" autocomplete="new-password"></label>
+          <label><span data-i18n="encryption.createPwLabel">建立密碼（至少 6 個字元）</span><input type="password" id="cifraSenha1" autocomplete="new-password"></label>
+          <label><span data-i18n="encryption.repeatPwLabel">再次輸入密碼</span><input type="password" id="cifraSenha2" autocomplete="new-password"></label>
         </div>
-        <div class="acoes"><button class="prim" id="btCifraLigar">Ligar criptografia</button></div>
+        <div class="acoes"><button class="prim" id="btCifraLigar" data-i18n="encryption.enableBtn">啟用加密</button></div>
       </div>
       <div id="cifraDesbloq" class="oculto">
-        <div class="linha"><label>Senha de criptografia<input type="password" id="cifraSenhaDesbloq" autocomplete="off"></label></div>
-        <div class="acoes"><button class="prim" id="btCifraDesbloq">Desbloquear neste computador</button></div>
+        <div class="linha"><label><span data-i18n="encryption.unlockPwLabel">加密密碼</span><input type="password" id="cifraSenhaDesbloq" autocomplete="off"></label></div>
+        <div class="acoes"><button class="prim" id="btCifraDesbloq" data-i18n="encryption.unlockBtn">在此電腦解鎖</button></div>
       </div>
       <div id="cifraAtiva" class="oculto">
-        <label class="chave"><input type="checkbox" id="optCifrar"> Cifrar os próximos arquivos enviados</label>
+        <label class="chave"><input type="checkbox" id="optCifrar"> <span data-i18n="encryption.encryptFutureLabel">加密後續上傳的檔案</span></label>
         <details>
-          <summary>Trocar a senha</summary>
+          <summary data-i18n="encryption.changePwSummary">變更密碼</summary>
           <div class="linha">
-            <label>Senha atual<input type="password" id="cifraAtual" autocomplete="off"></label>
-            <label>Nova senha<input type="password" id="cifraNova1" autocomplete="new-password"></label>
-            <label>Repita a nova<input type="password" id="cifraNova2" autocomplete="new-password"></label>
+            <label><span data-i18n="encryption.currentPwLabel">目前密碼</span><input type="password" id="cifraAtual" autocomplete="off"></label>
+            <label><span data-i18n="encryption.newPwLabel">新密碼</span><input type="password" id="cifraNova1" autocomplete="new-password"></label>
+            <label><span data-i18n="encryption.repeatNewPwLabel">再次輸入新密碼</span><input type="password" id="cifraNova2" autocomplete="new-password"></label>
           </div>
-          <div class="acoes"><button class="sec" id="btCifraTrocar">Trocar senha</button></div>
+          <div class="acoes"><button class="sec" id="btCifraTrocar" data-i18n="encryption.changePwBtn">變更密碼</button></div>
         </details>
       </div>
     </div>
     <div class="cartao">
-      <h2>Conta e dados</h2>
-      <p class="dica">Os arquivos ficam no canal privado <b id="nomeCanal">Xerife TeleDisco</b>. O índice (nomes e pastas) é salvo também no canal, fixado.</p>
+      <h2 data-i18n="account.title">帳號與資料</h2>
+      <p class="dica"><span data-i18n="account.channelDescBefore">檔案儲存在私人頻道 </span><b id="nomeCanal">Xerife TeleDisco</b><span data-i18n="account.channelDescAfter"> 中。索引（檔名與資料夾結構）也會釘選保存在該頻道裡。</span></p>
       <div class="acoes">
-        <button class="sec" id="btBackup">Salvar índice no Telegram agora</button>
-        <button class="sec" id="btDados">Abrir pasta de dados</button>
-        <button class="perigo" id="btSair">Sair da conta</button>
+        <button class="sec" id="btBackup" data-i18n="account.backupBtn">立即備份索引至 Telegram</button>
+        <button class="sec" id="btDados" data-i18n="account.openDataBtn">開啟資料目錄</button>
+        <button class="perigo" id="btSair" data-i18n="account.logoutBtn">登出帳號</button>
       </div>
     </div>
   </section>
 
+  <!-- Log -->
   <section id="telaRegistro" class="tela oculto">
-    <h1>Registro</h1>
+    <h1 data-i18n="log.title">紀錄</h1>
     <pre id="log" class="log"></pre>
   </section>
 

@@ -11,9 +11,11 @@ const { computeCheck } = require('telegram/Password');
 const { Previas } = require('./previas');
 const { aplicarCTR, novoCifrador } = require('./cifra');
 const crypto = require('crypto');
+const i18n = require('./i18n');
 
 const CHANNEL_TITLE = 'Xerife TeleDisco';
 const CHANNEL_MARK = '#teledisco-v1';
+const FOLDER_CHANNEL_MARK = '#teledisco-pasta';
 const INDEX_FILE_NAME = 'teledisco-indice.json';
 const CHUNK = 1024 * 1024; // 1 MiB por requisição (máximo do upload.GetFile)
 const PARALLEL = 4;
@@ -95,12 +97,12 @@ class TelegramStorage {
   }
 
   async signIn(code) {
-    if (!this._login) throw new Error('Peça o código primeiro');
+    if (!this._login) throw new Error(i18n.t('telegram.requestCodeFirst'));
     try {
       const r = await this.client.invoke(new Api.auth.SignIn({
         phoneNumber: this._login.phone, phoneCodeHash: this._login.hash, phoneCode: String(code).trim(),
       }));
-      if (r instanceof Api.auth.AuthorizationSignUpRequired) throw new Error('Esse número não tem conta no Telegram. Crie a conta no app do Telegram primeiro.');
+      if (r instanceof Api.auth.AuthorizationSignUpRequired) throw new Error(i18n.t('telegram.signUpRequired'));
       return { needPassword: false };
     } catch (e) {
       if (e.errorMessage === 'SESSION_PASSWORD_NEEDED') return { needPassword: true };
@@ -149,7 +151,7 @@ class TelegramStorage {
           } catch (e) { if (e.errorMessage === 'SESSION_PASSWORD_NEEDED') return { needPassword: true }; throw e; }
         }
       }
-      throw Object.assign(new Error('Login por QR cancelado'), { cancelled: true });
+      throw Object.assign(new Error(i18n.t('telegram.qrCancelled')), { cancelled: true });
     } finally {
       this.client.removeEventHandler(handler);
     }
@@ -174,7 +176,7 @@ class TelegramStorage {
       try {
         await this.client.invoke(new Api.channels.GetChannels({ id: [new Api.InputChannel({ channelId: bigInt(saved.id), accessHash: bigInt(saved.hash) })] }));
         return { ...saved, created: false };
-      } catch (e) { this.log('Canal salvo inválido, procurando...', e.message); this.peer = null; }
+      } catch (e) { this.log(i18n.t('telegram.savedChannelInvalid'), e.message); this.peer = null; }
     }
     // procura nos diálogos um canal criado pelo app
     for await (const d of this.client.iterDialogs({ limit: 500 })) {
@@ -191,7 +193,7 @@ class TelegramStorage {
     }
     const res = await this.client.invoke(new Api.channels.CreateChannel({
       title: CHANNEL_TITLE,
-      about: `Armazenamento da unidade Xerife TeleDisco. Não apague as mensagens daqui. ${CHANNEL_MARK}`,
+      about: i18n.t('telegram.channelAbout', { mark: CHANNEL_MARK }),
       broadcast: true,
     }));
     const ch = res.chats.find((c) => c instanceof Api.Channel);
@@ -232,7 +234,7 @@ class TelegramStorage {
     const mandar = (i, bytes, total) => {
       const p = (async () => {
         for (let t = 0; ; t++) {
-          if (cancelado) throw new Error('Envio cancelado');
+          if (cancelado) throw new Error(i18n.t('telegram.uploadCancelled'));
           let sender;
           try {
             sender = await tg.client.getSender(tg.client.session.dcId);
@@ -298,9 +300,9 @@ class TelegramStorage {
         }
         await Promise.all([...voando]).catch(() => {});
         if (erro) throw erro;
-        if (conhecido && recebido !== tamanho) throw new Error(`Envio incompleto (${recebido} de ${tamanho} bytes)`);
+        if (conhecido && recebido !== tamanho) throw new Error(i18n.t('telegram.uploadIncomplete', { got: recebido, expected: tamanho }));
         const partes = Math.max(idx, 1);
-        if (!recebido) throw new Error('Arquivo vazio não vai para o Telegram');
+        if (!recebido) throw new Error(i18n.t('telegram.emptyFile'));
         const arq = grande ? new Api.InputFileBig({ id: fileId, parts: partes, name: nome }) : new Api.InputFile({ id: fileId, parts: partes, name: nome, md5Checksum: '' });
         const ref2 = ref || null;
         const msg = await tg.client.sendFile(ref2 ? tg._peerDe(ref2) : tg.peer, {
@@ -318,7 +320,7 @@ class TelegramStorage {
   /** Decifra (se o arquivo foi enviado com criptografia) um trecho lido no byte 'offset'. */
   _abrir(part, offset, buf) {
     if (!part || typeof part !== 'object' || !part.cx) return buf;
-    if (!this.chave) throw Object.assign(new Error('Este arquivo está cifrado. Digite a senha de criptografia em Opções para abrir.'), { code: 'EACCES' });
+    if (!this.chave) throw Object.assign(new Error(i18n.t('telegram.encryptedNeedsPassword')), { code: 'EACCES' });
     return aplicarCTR(this.chave, part.cx, offset, buf);
   }
 
@@ -338,7 +340,7 @@ class TelegramStorage {
   async criarCanal(titulo) {
     const res = await this.client.invoke(new Api.channels.CreateChannel({
       title: String(titulo).slice(0, 128),
-      about: 'Pasta da unidade Xerife TeleDisco. O que você enviar aqui aparece na pasta do computador. #teledisco-pasta',
+      about: i18n.t('telegram.folderChannelAbout', { mark: FOLDER_CHANNEL_MARK }),
       broadcast: true,
     }));
     const ch = res.chats.find((c) => c instanceof Api.Channel);
@@ -381,7 +383,7 @@ class TelegramStorage {
       const e = d.entity;
       if (!(e instanceof Api.Channel) || !e.broadcast || !e.creator || e.username || e.left) continue;
       if (e.id.toString() === principal) continue;
-      lista.push({ id: e.id.toString(), hash: e.accessHash.toString(), title: e.title || 'Canal' });
+      lista.push({ id: e.id.toString(), hash: e.accessHash.toString(), title: e.title || i18n.t('telegram.defaultChannelName') });
     }
     return lista;
   }
@@ -402,7 +404,7 @@ class TelegramStorage {
     if (ref.type === 'channel') return new Api.InputPeerChannel({ channelId: bigInt(ref.id), accessHash: bigInt(ref.hash || 0) });
     if (ref.type === 'chat') return new Api.InputPeerChat({ chatId: bigInt(ref.id) });
     if (ref.type === 'user') return new Api.InputPeerUser({ userId: bigInt(ref.id), accessHash: bigInt(ref.hash || 0) });
-    throw new Error('Conversa desconhecida');
+    throw new Error(i18n.t('telegram.unknownChat'));
   }
 
   /** Aceita o número da mensagem (canal do TeleDisco) ou a parte do índice {msgId, chat, thumb}. */
@@ -414,7 +416,7 @@ class TelegramStorage {
     if (!fresh && c && Date.now() - c.at < 30 * 60 * 1000) return c.msg;
     const [msg] = await this.client.getMessages(this._peerDe(ref), { ids: [msgId] });
     if (!msg || !msg.media || !(msg.media.document || msg.media.photo)) {
-      throw Object.assign(new Error(`Mensagem ${msgId} não encontrada (foi apagada no Telegram?)`), { code: 'ENOENT' });
+      throw Object.assign(new Error(i18n.t('telegram.messageNotFound', { msgId })), { code: 'ENOENT' });
     }
     this._msgCache.set(ck, { msg, at: Date.now() });
     return msg;
@@ -455,7 +457,7 @@ class TelegramStorage {
         throw e;
       }
     }
-    throw new Error('Falha ao baixar trecho');
+    throw new Error(i18n.t('telegram.chunkDownloadFailed'));
   }
 
   // ---------- Cache de carregamento (prévias) ----------
@@ -593,15 +595,15 @@ class TelegramStorage {
   /** Mensagens Salvas + canais e grupos da conta (menos o canal do próprio TeleDisco). */
   async listarConversas() {
     const meuCanal = this.peer && this.peer.channelId ? this.peer.channelId.toString() : null;
-    const lista = [{ key: 'self', title: 'Mensagens Salvas', kind: 'salvas', ref: { type: 'self' }, criador: true }];
+    const lista = [{ key: 'self', title: i18n.t('telegram.savedMessages'), kind: 'salvas', ref: { type: 'self' }, criador: true }];
     for await (const d of this.client.iterDialogs({ limit: 2000 })) {
       const e = d.entity;
       if (e instanceof Api.Channel) {
         if (e.left || e.id.toString() === meuCanal) continue;
-        lista.push({ key: 'c' + e.id, title: e.title || 'Sem nome', kind: e.megagroup ? 'grupo' : 'canal', ref: { type: 'channel', id: e.id.toString(), hash: e.accessHash.toString() }, criador: !!e.creator, admin: !!e.adminRights, privado: !e.username });
+        lista.push({ key: 'c' + e.id, title: e.title || i18n.t('telegram.unnamed'), kind: e.megagroup ? 'grupo' : 'canal', ref: { type: 'channel', id: e.id.toString(), hash: e.accessHash.toString() }, criador: !!e.creator, admin: !!e.adminRights, privado: !e.username });
       } else if (e instanceof Api.Chat) {
         if (e.deactivated || e.left || e.migratedTo) continue;
-        lista.push({ key: 'g' + e.id, title: e.title || 'Sem nome', kind: 'grupo', ref: { type: 'chat', id: e.id.toString() }, criador: !!e.creator, admin: !!e.adminRights, privado: true });
+        lista.push({ key: 'g' + e.id, title: e.title || i18n.t('telegram.unnamed'), kind: 'grupo', ref: { type: 'chat', id: e.id.toString() }, criador: !!e.creator, admin: !!e.adminRights, privado: true });
       }
     }
     return lista;
@@ -626,7 +628,7 @@ class TelegramStorage {
     const buf = Buffer.from(JSON.stringify(json));
     const envio = this.novoEnvio({ nome: INDEX_FILE_NAME, tamanho: buf.length });
     for (let o = 0; o < buf.length; o += UP_PARTE) await envio.escrever(buf.subarray(o, o + UP_PARTE));
-    const { msgId } = await envio.concluir(`${CHANNEL_MARK} índice rev ${json.rev}`);
+    const { msgId } = await envio.concluir(`${CHANNEL_MARK} ${i18n.t('telegram.indexCaption', { rev: json.rev })}`);
     try { await this.client.invoke(new Api.messages.UpdatePinnedMessage({ peer: this.peer, id: msgId, silent: true })); } catch {}
     return msgId;
   }
@@ -675,7 +677,7 @@ function infoMidia(msg) {
   if (m.photo && m.photo.sizes) {
     const f = maiorFoto(m.photo);
     if (!f.size) return null;
-    return { name: `foto_${dataNome(msg)}_${msg.id}.jpg`, size: f.size, mime: 'image/jpeg', thumb: f.type };
+    return { name: `${i18n.t('telegram.prefixPhoto')}_${dataNome(msg)}_${msg.id}.jpg`, size: f.size, mime: 'image/jpeg', thumb: f.type };
   }
   const doc = m.document;
   if (!doc || !doc.attributes) return null;
@@ -688,7 +690,7 @@ function infoMidia(msg) {
   const mime = doc.mimeType || '';
   let name = at(Api.DocumentAttributeFilename)?.fileName;
   if (!name && audio && (audio.performer || audio.title)) name = [audio.performer, audio.title].filter(Boolean).join(' - ') + (EXT_MIME[mime] || '.mp3');
-  if (!name) name = `${video ? 'video' : audio ? 'audio' : 'arquivo'}_${dataNome(msg)}_${msg.id}${EXT_MIME[mime] || ''}`;
+  if (!name) name = `${video ? i18n.t('telegram.prefixVideo') : audio ? i18n.t('telegram.prefixAudio') : i18n.t('telegram.prefixFile')}_${dataNome(msg)}_${msg.id}${EXT_MIME[mime] || ''}`;
   return { name, size: Number(doc.size), mime };
 }
 

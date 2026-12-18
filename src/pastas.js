@@ -11,6 +11,8 @@
 const path = require('path');
 const { keyOf, parentOf, baseOf, norm } = require('./index-store');
 const { nomeSeguro, chaveDaParte, PASTA_RAIZ } = require('./sync');
+const i18n = require('./i18n');
+const { t } = i18n;
 
 const ESPERA_LEGENDA = 10 * 60 * 1000; // arquivos enviados pela unidade de outro PC: espera o índice dele chegar
 const tag = (pt) => chaveDaParte(pt) || 'tdc:' + pt.msgId;
@@ -62,7 +64,7 @@ class Pastas {
       if (antiga && antiga.off) { // a pasta voltou: reaproveita o canal antigo
         antiga.off = false; antiga.at = Date.now(); antiga.lastId = 0;
         this.index.changed();
-        this.log(`Pasta "${baseOf(top)}" ligada de novo ao canal "${antiga.title}".`);
+        this.log(t('pastas.relinked', { folder: baseOf(top), title: antiga.title }));
         return antiga;
       }
       const titulo = baseOf(top);
@@ -70,7 +72,7 @@ class Pastas {
       const e = { path: top, title: titulo, ref, lastId: 0, at: Date.now() };
       this.mapa()[k] = e;
       this.index.changed();
-      this.log(`Canal privado "${titulo}" criado para a pasta ${top}.`);
+      this.log(t('pastas.channelCreated', { title: titulo, path: top }));
       return e;
     })().finally(() => this._criando.delete(k));
     this._criando.set(k, pr);
@@ -89,7 +91,7 @@ class Pastas {
         e.path = paraTop; e.title = baseOf(paraTop); e.at = Date.now();
         this.mapa()[keyOf(paraTop)] = e;
         this.index.changed();
-        if (!e.off) this.tg.renomearCanal(e.ref, e.title).then(() => this.log(`Canal renomeado para "${e.title}".`)).catch((x) => this.log('Não consegui renomear o canal:', x.errorMessage || x.message));
+        if (!e.off) this.tg.renomearCanal(e.ref, e.title).then(() => this.log(t('pastas.channelRenamed', { title: e.title }))).catch((x) => this.log(t('pastas.channelRenameFailed'), x.errorMessage || x.message));
         return;
       }
       // a pasta deixou de ser da raiz: o canal fica guardado (desligado)
@@ -105,13 +107,13 @@ class Pastas {
     if (!e || norm(p) !== top || e.off) return false;
     e.off = true; e.at = Date.now();
     this.index.changed();
-    this.log(`Pasta "${baseOf(top)}" tirada da unidade. O canal "${e.title}" e os arquivos continuam no Telegram (dá para trazer de volta na aba Sincronizar).`);
+    this.log(t('pastas.folderRemovedKeptChannel', { folder: baseOf(top), title: e.title }));
     return true;
   }
 
   _agendar() {
     clearTimeout(this._timer);
-    this._timer = setTimeout(() => this.processarPendentes().catch((x) => this.log('Pastas:', x.errorMessage || x.message)), 8000);
+    this._timer = setTimeout(() => this.processarPendentes().catch((x) => this.log(t('engine.foldersLogPrefix'), x.errorMessage || x.message)), 8000);
   }
 
   /** Cria canais das pastas novas e move para o canal certo os arquivos que mudaram de pasta. */
@@ -151,7 +153,7 @@ class Pastas {
         const lote = itens.slice(a, a + 100);
         let novos;
         try { novos = await this.tg.encaminhar(de, lote.map((x) => x.n.parts[x.i].msgId), ref); }
-        catch (x) { this.log('Não consegui levar arquivos para o canal da pasta:', x.errorMessage || x.message); continue; }
+        catch (x) { this.log(t('pastas.relocateFailed'), x.errorMessage || x.message); continue; }
         const antigos = [];
         lote.forEach((x, j) => {
           if (!novos[j]) return;
@@ -164,7 +166,7 @@ class Pastas {
         await this.e.apagarOrfas(antigos);
       }
     }
-    if (movidos) this.log(`${movidos} arquivo(s) guardado(s) no canal da pasta ${top}.`);
+    if (movidos) this.log(t('pastas.relocatedCount', { count: movidos, path: top }));
   }
 
   // ---------- canais criados no celular ----------
@@ -178,12 +180,12 @@ class Pastas {
       const e = this.porCanal(c.id);
       if (e) {
         if (e.off || c.title === e.title) continue;
-        const novo = '/' + nomeSeguro(c.title, 'Canal');
+        const novo = '/' + nomeSeguro(c.title, t('telegram.defaultChannelName'));
         if (keyOf(novo) !== keyOf(e.path) && !this.index.get(novo) && this.index.get(e.path)) {
           this.index.move(e.path, novo);
           delete this.mapa()[keyOf(e.path)];
           this.mapa()[keyOf(novo)] = e;
-          this.log(`Canal renomeado no Telegram: pasta ${e.path} agora é ${novo}.`);
+          this.log(t('pastas.remoteChannelRenamed', { oldPath: e.path, newPath: novo }));
           e.path = novo;
         }
         e.title = c.title; e.at = Date.now();
@@ -191,15 +193,15 @@ class Pastas {
         continue;
       }
       if (chats['c' + c.id] && chats['c' + c.id].on) continue; // já vem pela aba Sincronizar (\Telegram)
-      let p = '/' + nomeSeguro(c.title, 'Canal');
+      let p = '/' + nomeSeguro(c.title, t('telegram.defaultChannelName'));
       const existente = this.index.get(p);
       if (existente && existente.type !== 'dir') continue;
       const ocupada = this.entrada(p);
-      if (ocupada && !ocupada.off) { p = p + ' (canal)'; if (this.index.get(p) || this.entrada(p)) continue; }
+      if (ocupada && !ocupada.off) { p = p + t('pastas.channelConflictSuffix'); if (this.index.get(p) || this.entrada(p)) continue; }
       this.index.mkdirp(p, true);
       this.mapa()[keyOf(p)] = { path: this.index.get(p).path, title: c.title, ref: { type: 'channel', id: String(c.id), hash: String(c.hash) }, lastId: 0, at: Date.now() };
       this.index.changed();
-      this.log(`Canal privado "${c.title}" encontrado: virou a pasta ${p} na unidade.`);
+      this.log(t('pastas.remoteChannelFound', { title: c.title, path: p }));
     }
     // canais apagados no Telegram
     for (const e of Object.values(this.mapa())) {
@@ -208,7 +210,7 @@ class Pastas {
       e.off = true; e.apagado = true; e.at = Date.now();
       if (this.index.get(e.path)) this.index.remove(e.path);
       this.index.changed();
-      this.log(`O canal "${e.title}" foi apagado no Telegram: a pasta ${e.path} saiu da unidade.`);
+      this.log(t('pastas.remoteChannelDeleted', { title: e.title, path: e.path }));
     }
   }
 
@@ -226,7 +228,7 @@ class Pastas {
         maior = Math.max(maior, msg.id);
         if (!info || conhecidas.has(ck + ':' + msg.id)) continue;
         const legenda = String(msg.message || '');
-        let destino = `${e.path}/${nomeSeguro(info.name, 'arquivo_' + msg.id)}`;
+        let destino = `${e.path}/${nomeSeguro(info.name, `${t('telegram.prefixFile')}_${msg.id}`)}`;
         if (legenda.startsWith('🔒 ')) continue; // arquivo cifrado enviado pela unidade: só o índice sabe o nome
         if (legenda.startsWith('📁 ')) {
           // enviado pela unidade (talvez em outro PC): espera o índice de lá; depois recupera no caminho original
@@ -250,7 +252,7 @@ class Pastas {
       }
       if (menorAdiado !== Infinity) maior = Math.max(e.lastId || 0, Math.min(maior, menorAdiado - 1));
       if (maior !== e.lastId) { e.lastId = maior; this.index.changed(); }
-      if (novos) this.log(`Canal "${e.title}": ${novos} arquivo(s) novo(s) na pasta ${e.path}.`);
+      if (novos) this.log(t('pastas.importedCount', { title: e.title, count: novos, path: e.path }));
     }
     return total;
   }
@@ -280,17 +282,17 @@ class Pastas {
         const restos = this.index.remove(p);
         await this.e.apagarOrfas(restos.filter((pt) => !(pt.chat && String(pt.chat.id) === String(e.ref.id))));
       }
-      if (sumiram.size) this.log(`Canal "${e.title}": ${sumiram.size} arquivo(s) apagado(s) no Telegram saíram da pasta.`);
+      if (sumiram.size) this.log(t('pastas.deletedCount', { title: e.title, count: sumiram.size }));
     }
   }
 
   /** Traz de volta uma pasta que foi tirada da unidade. */
   reativar(chave) {
     const e = this.mapa()[chave];
-    if (!e) throw new Error('Pasta não encontrada.');
-    if (e.apagado) throw new Error('Esse canal foi apagado no Telegram.');
+    if (!e) throw new Error(t('pastas.notFound'));
+    if (e.apagado) throw new Error(t('pastas.channelAlreadyDeleted'));
     let p = e.path;
-    if (this.index.get(p) && this.entrada(p) !== e) throw new Error(`Já existe outra pasta ${p}. Renomeie ela primeiro.`);
+    if (this.index.get(p) && this.entrada(p) !== e) throw new Error(t('pastas.pathConflict', { path: p }));
     e.off = false; e.lastId = 0; e.at = Date.now();
     this.index.mkdirp(p, true);
     this.index.changed();
@@ -302,7 +304,7 @@ class Pastas {
       let arquivos = 0;
       if (!e.off) for (const n of this.index.nodes.values()) if (n.type === 'file' && keyOf(n.path).startsWith(k + '/')) arquivos++;
       return { chave: k, path: e.path, title: e.title, off: !!e.off, apagado: !!e.apagado, arquivos };
-    }).sort((a, b) => a.path.localeCompare(b.path, 'pt-BR'));
+    }).sort((a, b) => a.path.localeCompare(b.path, i18n.getLocale()));
   }
 }
 

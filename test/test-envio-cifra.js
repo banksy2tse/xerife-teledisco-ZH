@@ -12,6 +12,7 @@ const { IndexStore } = require('../src/index-store');
 const { DriveServer } = require('../src/webdav');
 const cifra = require('../src/cifra');
 const { mesclarIndices } = require('../src/sync');
+const i18n = require('../src/i18n');
 
 const MB = 1024 * 1024;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -76,8 +77,21 @@ function get(port, p, range) {
   // ---------- cofre da chave ----------
   const { chave, cofre } = cifra.criarCofre('senha-secreta');
   assert.ok(cifra.abrirCofre(cofre, 'senha-secreta').equals(chave));
-  assert.throws(() => cifra.abrirCofre(cofre, 'errada'), /incorreta/);
-  assert.throws(() => cifra.criarCofre('123'), /6 caracteres/);
+  const prevLocale = i18n.getLocale();
+  try {
+    // Verifica mensagens de erro em zh-TW, zh-CN e pt-BR (mantendo asserções legadas em pt-BR)
+    i18n.setLocale('zh-TW');
+    assert.throws(() => cifra.abrirCofre(cofre, 'errada'), (e) => e.code === 'SENHA' && /加密密碼不正確/.test(e.message));
+    assert.throws(() => cifra.criarCofre('123'), /至少需要 6 個字元/);
+    i18n.setLocale('zh-CN');
+    assert.throws(() => cifra.abrirCofre(cofre, 'errada'), (e) => e.code === 'SENHA' && /加密密码不正确/.test(e.message));
+    assert.throws(() => cifra.criarCofre('123'), /至少需要 6 个字符/);
+    i18n.setLocale('pt-BR');
+    assert.throws(() => cifra.abrirCofre(cofre, 'errada'), (e) => e.code === 'SENHA' && /incorreta/.test(e.message));
+    assert.throws(() => cifra.criarCofre('123'), /6 caracteres/);
+  } finally {
+    i18n.setLocale(prevLocale);
+  }
   const cofre2 = cifra.embrulhar(chave, 'nova-senha-123');
   assert.ok(cifra.abrirCofre(cofre2, 'nova-senha-123').equals(chave) && cofre2.id === cofre.id);
   assert.ok(!JSON.stringify(cofre).includes(chave.toString('base64')), 'a chave não vai aberta no índice');
@@ -179,6 +193,7 @@ function get(port, p, range) {
   await limparCacheAntigo(cd, '：webdav{ATUAL}');
   assert.ok(fs.existsSync(path.join(cd, 'vfs', '：webdav{ATUAL}')), 'a pasta da montagem atual fica');
   console.log('OK: cache antigo do rclone é apagado (menos envios pendentes e a montagem atual)');
+  fs.rmSync(tmp, { recursive: true, force: true });
   console.log('\nTODOS OS TESTES PASSARAM');
   process.exit(0);
 })().catch((e) => { console.error('FALHOU:', e); process.exit(1); });

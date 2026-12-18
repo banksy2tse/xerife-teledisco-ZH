@@ -1,0 +1,54 @@
+Xerife TeleDisco — 使用许可条款（简体中文参考译文）
+Copyright (c) 2026 Xerife Tech · youtube.com/@xerifetech
+
+【法律效力声明】
+本简体中文译文仅供参考阅读，不具独立法律效力；实际许可权利与义务均以下方完整保留的原始葡萄牙语许可正文（LICENCA.pt-BR.txt）为准。
+
+Xerife TeleDisco 为免费软件（GRATUITO）。
+
+您可以：
+  • 在家中或工作场所的任意数量电脑上免费使用；
+  • 在不修改文件内容且保留“Criado por Xerife Tech”署名的前提下，分享安装程序或便携版；
+  • 学习研究源代码，并使用您个人在 Telegram（my.telegram.org）注册的应用密钥，自行编译供个人使用的副本。
+
+您不可以：
+  • 出售 Xerife TeleDisco、对其收费，或将其打包纳入付费产品中；
+  • 将修改后的版本冒充官方原版进行分发。
+
+Xerife TeleDisco 与 Telegram 无任何隶属关系。文件均保存在用户个人账号中，用户须自行对所存内容及遵守 Telegram 服务条款负责。本程序按“现状”（"as is"）提供，不附带任何明示或默示担保：作者不对任何损失或数据丢失承担责任。请务必将不可替代的重要数据保存在多个位置。
+
+第三方组件（各自适用其独立开源许可）：
+  • rclone — MIT（vendor/LICENSE-rclone.txt）
+  • WinFsp — GPLv3 附带 FLOSS 例外条款（vendor/LICENSE-winfsp.txt）
+  • GramJS — MIT · Electron — MIT
+
+==============================================================================
+以下为具有法律效力的原始许可正文全文（Português Original — 完整保留未修改）：
+==============================================================================
+
+Xerife TeleDisco — Licença de uso
+Copyright (c) 2026 Xerife Tech · youtube.com/@xerifetech
+
+O Xerife TeleDisco é GRATUITO.
+
+Você pode:
+  • usar em quantos computadores quiser, em casa ou no trabalho;
+  • compartilhar o instalador ou a versão portátil, sem modificar os arquivos,
+    desde que mantenha o crédito "Criado por Xerife Tech";
+  • estudar o código e compilar a sua própria cópia para uso pessoal,
+    com a sua própria chave de app do Telegram (my.telegram.org).
+
+Você não pode:
+  • vender o Xerife TeleDisco, cobrar por ele ou incluí-lo em pacotes pagos;
+  • distribuir versões modificadas como se fossem a original.
+
+O Xerife TeleDisco não é afiliado ao Telegram. Os arquivos ficam na conta do
+próprio usuário, que é responsável pelo que guarda e por seguir os termos do
+Telegram. O programa é fornecido "como está", sem garantias de qualquer tipo:
+o autor não se responsabiliza por danos ou perda de dados. Mantenha cópia do
+que for insubstituível em mais de um lugar.
+
+Componentes de terceiros (com as próprias licenças):
+  • rclone — MIT (vendor/LICENSE-rclone.txt)
+  • WinFsp — GPLv3 com exceção FLOSS (vendor/LICENSE-winfsp.txt)
+  • GramJS — MIT · Electron — MIT

@@ -1,26 +1,28 @@
 {
   "name": "xerife-teledisco",
   "version": "0.10.0",
-  "description": "Xerife TeleDisco - use o Telegram como uma unidade de disco ilimitada no Windows",
+  "description": "Xerife TeleDisco - 將 Telegram 變成 Windows 無限容量雲端硬碟 / use o Telegram como uma unidade de disco ilimitada no Windows",
   "main": "main.js",
   "author": "Xerife Tech",
   "license": "MIT",
   "private": true,
   "scripts": {
     "start": "electron .",
-    "test": "node test/test-envio-cifra.js && node test/test-sync.js && node test/test-pastas.js && node test/test-login-cache.js && node test/test-icones.js && node test/test-drive.js",
-    "dist": "node build/limpar-dist.js && electron-builder --win nsis portable && node build/limpar-dist.js"
+    "test": "node test/test-i18n.js && node test/test-envio-cifra.js && node test/test-sync.js && node test/test-pastas.js && node test/test-login-cache.js && node test/test-icones.js && node test/test-drive.js",
+    "dist": "node build/limpar-dist.js && electron-builder --win nsis portable && node build/limpar-dist.js",
+    "l10n:zh": "node scripts/zh-l10n.js",
+    "l10n:verify": "node scripts/zh-l10n.js --verify"
   },
   "build": {
     "appId": "tech.xerife.teledisco",
     "productName": "Xerife TeleDisco",
-    "copyright": "Criado por Xerife Tech",
+    "copyright": "Copyright © 2026 Xerife Tech · 繁簡中文化版",
     "files": [
       "main.js",
       "preload.js",
-      "src/**",
-      "renderer/**",
-      "assets/**"
+      "src/**/*",
+      "renderer/**/*",
+      "assets/**/*"
     ],
     "extraResources": [
       {
@@ -53,6 +55,15 @@
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
       "shortcutName": "Xerife TeleDisco",
+      "multiLanguageInstaller": true,
+      "installerLanguages": [
+        "zh_TW",
+        "zh_CN",
+        "pt_BR",
+        "en_US"
+      ],
+      "displayLanguageSelector": true,
+      "language": "1028",
       "artifactName": "Xerife-TeleDisco-${version}-instalador.${ext}"
     },
     "portable": {

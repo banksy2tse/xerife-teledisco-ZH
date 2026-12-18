@@ -8,6 +8,7 @@ const fs = require('fs');
 const { IndexStore } = require('../src/index-store');
 const { importarConversas, mesclarIndices, categoria, nomeSeguro } = require('../src/sync');
 const { DriveServer } = require('../src/webdav');
+const i18n = require('../src/i18n');
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tdsync-'));
 
@@ -25,12 +26,48 @@ const tg = {
 };
 
 (async () => {
-  // categorias
-  assert.strictEqual(categoria('a.EXE'), 'Programas');
-  assert.strictEqual(categoria('x', 'video/mp4'), 'Vídeos');
-  assert.strictEqual(categoria('x.rar'), 'Compactados');
-  assert.strictEqual(categoria('x.qqq'), 'Outros');
-  assert.strictEqual(nomeSeguro('a:b?c.'), 'a_b_c');
+  const prevLocale = i18n.getLocale();
+  try {
+    // categorias em todos os idiomas suportados (zh-TW, zh-CN e pt-BR legado)
+    i18n.setLocale('zh-TW');
+    assert.strictEqual(categoria('a.EXE'), '應用程式');
+    assert.strictEqual(categoria('x', 'video/mp4'), '影片');
+    assert.strictEqual(categoria('x.rar'), '壓縮檔');
+    assert.strictEqual(categoria('x.qqq'), '其他');
+    assert.strictEqual(categoria('a.jpg'), '照片');
+    assert.strictEqual(categoria('a.mp3'), '音樂');
+    assert.strictEqual(categoria('a.pdf'), '文件');
+
+    i18n.setLocale('zh-CN');
+    assert.strictEqual(categoria('a.EXE'), '应用程序');
+    assert.strictEqual(categoria('x', 'video/mp4'), '视频');
+    assert.strictEqual(categoria('x.rar'), '压缩包');
+    assert.strictEqual(categoria('x.qqq'), '其他');
+    assert.strictEqual(categoria('a.jpg'), '照片');
+    assert.strictEqual(categoria('a.mp3'), '音乐');
+    assert.strictEqual(categoria('a.pdf'), '文档');
+
+    // importação localizada em zh-TW (idioma padrão chinês)
+    i18n.setLocale('zh-TW');
+    const idxZh = new IndexStore(path.join(tmp, 'i-zh.json'));
+    const chatZh = { key: 'self', title: '已儲存的訊息', kind: 'salvas', ref: { type: 'self' }, on: true };
+    idxZh.meta.sync = { chats: { self: chatZh } };
+    assert.strictEqual(await importarConversas(tg, idxZh, [chatZh]), 5);
+    const raizZh = '/Telegram/已儲存的訊息';
+    assert.ok(idxZh.get(raizZh + '/照片/foto_1.jpg'));
+    assert.ok(idxZh.get(raizZh + '/應用程式/App Legal.apk'));
+    assert.ok(idxZh.get(raizZh + '/文件/contrato.pdf'));
+    assert.ok(idxZh.get(raizZh + '/文件/contrato (2).pdf'));
+    assert.ok(idxZh.get(raizZh + '/影片/filme_parte 1_.mkv'));
+    console.log('OK: categorias e importação em chinês (zh-TW / zh-CN)');
+
+    // fluxo legado completo em pt-BR
+    i18n.setLocale('pt-BR');
+    assert.strictEqual(categoria('a.EXE'), 'Programas');
+    assert.strictEqual(categoria('x', 'video/mp4'), 'Vídeos');
+    assert.strictEqual(categoria('x.rar'), 'Compactados');
+    assert.strictEqual(categoria('x.qqq'), 'Outros');
+    assert.strictEqual(nomeSeguro('a:b?c.'), 'a_b_c');
 
   const index = new IndexStore(path.join(tmp, 'i.json'));
   const chat = { key: 'self', title: 'Mensagens Salvas', kind: 'salvas', ref: { type: 'self' }, on: true };
@@ -87,6 +124,9 @@ const tg = {
   const r2 = mesclarIndices(remoto, remoto, remoto);
   assert.strictEqual(r2.igualAoRemoto, true);
   console.log('OK: mesclagem entre computadores');
+  } finally {
+    i18n.setLocale(prevLocale);
+  }
 
   fs.rmSync(tmp, { recursive: true, force: true });
   console.log('TUDO OK');
