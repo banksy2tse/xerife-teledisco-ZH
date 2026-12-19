@@ -28,7 +28,7 @@ function telegramFalso(tg) {
   const sender = {
     async send(req) {
       simult++; reg.maxSimult = Math.max(reg.maxSimult, simult);
-      await sleep(2);
+      await sleep(20);
       simult--;
       const k = req.fileId.toString();
       if (!arquivos.has(k)) arquivos.set(k, new Map());
@@ -193,7 +193,7 @@ function get(port, p, range) {
   await limparCacheAntigo(cd, '：webdav{ATUAL}');
   assert.ok(fs.existsSync(path.join(cd, 'vfs', '：webdav{ATUAL}')), 'a pasta da montagem atual fica');
   console.log('OK: cache antigo do rclone é apagado (menos envios pendentes e a montagem atual)');
-  fs.rmSync(tmp, { recursive: true, force: true });
+  fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   console.log('\nTODOS OS TESTES PASSARAM');
   process.exit(0);
 })().catch((e) => { console.error('FALHOU:', e); process.exit(1); });

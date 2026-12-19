@@ -58,7 +58,7 @@ const sha = (b) => crypto.createHash('sha1').update(b).digest('hex');
   if (!winfspInstalled() || !fs.existsSync(rclonePath)) {
     console.log('SKIP: montagem real ignorada (WinFsp ou vendor/rclone.exe ausente neste ambiente)');
     await server.close();
-    fs.rmSync(base, { recursive: true, force: true });
+    fs.rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
     console.log('\nTESTES HTTP PASSARAM (montagem real requer WinFsp + rclone)');
     process.exit(0);
   }

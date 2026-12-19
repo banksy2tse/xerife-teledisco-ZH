@@ -55,8 +55,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
   const tg1 = falso(mk());
   tg1.preaquecer([video, { path: '/v/a.txt', parts: [{ msgId: 6, size: 100 }] }]);
-  for (let i = 0; i < 50 && (tg1._trabalhando || tg1._filaPrev.length); i++) await sleep(20);
-  await sleep(100);
+  for (let i = 0; i < 250 && (tg1._trabalhando || tg1._filaPrev.length || tg1.previas.info().arquivos < 2); i++) await sleep(20);
+  await sleep(50);
   assert.deepStrictEqual(baixados.sort((a, b) => a - b), [0, 5 * MB], 'abrir a pasta baixa começo e fim do vídeo (txt não)');
 
   const tg2 = falso(mk()); // depois de reiniciar o app
@@ -74,7 +74,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   assert.strictEqual(tg2.previas.info().arquivos, 0);
   console.log('OK: cache de carregamento (prévias) em disco');
 
-  fs.rmSync(tmp, { recursive: true, force: true });
+  fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   console.log('TUDO OK');
   process.exit(0);
 })().catch((e) => { console.error('FALHOU:', e); process.exit(1); });

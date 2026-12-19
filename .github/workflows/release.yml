@@ -169,17 +169,49 @@ jobs:
       - name: 執行中文化完整性驗證與全套測試
         run: |
           $ErrorActionPreference = 'Stop'
+          if (Get-Variable -Name PSNativeCommandUseErrorActionPreference -ErrorAction SilentlyContinue) {
+            $PSNativeCommandUseErrorActionPreference = $false
+          }
           $utf8NoBom = [System.Text.UTF8Encoding]::new($false)
           [Console]::OutputEncoding = $utf8NoBom
           $OutputEncoding = $utf8NoBom
 
-          Write-Host '--- 1/2 執行 npm run l10n:verify ---'
-          npm run l10n:verify
-          if ($LASTEXITCODE -ne 0) { throw "npm run l10n:verify 未通過（exit $LASTEXITCODE）" }
+          function Invoke-CheckedCommand {
+            param(
+              [Parameter(Mandatory)][string]$Label,
+              [Parameter(Mandatory)][string]$FilePath,
+              [Parameter(Mandatory)][string[]]$Arguments
+            )
+            Write-Host "--- 執行 $Label ---"
+            $buffer = New-Object System.Collections.Generic.List[string]
+            $prevEap = $ErrorActionPreference
+            $ErrorActionPreference = 'Continue'
+            try {
+              & $FilePath @Arguments 2>&1 | ForEach-Object {
+                $line = $_.ToString()
+                Write-Host $line
+                $buffer.Add($line)
+              }
+              $code = $LASTEXITCODE
+            } finally {
+              $ErrorActionPreference = $prevEap
+            }
+            if ($code -ne 0) {
+              $tailCount = [math]::Min(30, $buffer.Count)
+              $tail = if ($tailCount -gt 0) {
+                ($buffer.GetRange($buffer.Count - $tailCount, $tailCount) -join "`n")
+              } else {
+                '（無輸出內容）'
+              }
+              $safeTitle = ($Label -replace '[:,%]', ' ')
+              $escaped = $tail.Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
+              Write-Host "::error title=$safeTitle ($code)::$escaped"
+              throw "$Label 未通過（exit $code）"
+            }
+          }
 
-          Write-Host '--- 2/2 執行 npm test ---'
-          npm test
-          if ($LASTEXITCODE -ne 0) { throw "npm test 未通過（exit $LASTEXITCODE）" }
+          Invoke-CheckedCommand -Label '1/2 npm run l10n:verify' -FilePath 'npm' -Arguments @('run', 'l10n:verify')
+          Invoke-CheckedCommand -Label '2/2 npm test' -FilePath 'npm' -Arguments @('test')
 
           Write-Host '✅ 中文化驗證與全套測試均 100% 通過。'
 
