@@ -36,13 +36,56 @@ const EXE = path.join(process.env.SystemRoot || 'C:\\Windows', 'regedit.exe');
   console.log(`OK: ícones do regedit.exe ficam em ${r.inicio}..${r.inicio + r.tam} (${exe.length} bytes)`);
 
   // .exe grande (ícones no fim): ao abrir a pasta, busca o começo E o pedaço dos ícones; depois vem do disco
-  const ELECTRON = path.join(__dirname, '..', 'node_modules', 'electron', 'dist', 'electron.exe');
-  const fd = fs.openSync(ELECTRON, 'r');
-  const tamGrande = fs.fstatSync(fd).size;
+  // No Electron 45+, node_modules/electron/dist/electron.exe só é baixado sob demanda (não no npm ci).
+  // Por isso preferimos electron.exe se já existir no disco e, senão, usamos outro .exe PE grande real (node.exe / rclone.exe / explorer.exe).
+  const candidatosGrande = [];
+  if (process.env.TELEDISCO_TEST_EXE) candidatosGrande.push(process.env.TELEDISCO_TEST_EXE);
+  const electronDir = path.join(__dirname, '..', 'node_modules', 'electron');
+  const electronDistExe = path.join(electronDir, 'dist', 'electron.exe');
+  const electronPathTxt = path.join(electronDir, 'path.txt');
+  if (process.env.ELECTRON_OVERRIDE_DIST_PATH || (fs.existsSync(electronPathTxt) && fs.existsSync(electronDistExe))) {
+    try {
+      const resolvedElectron = require('electron');
+      if (typeof resolvedElectron === 'string' && fs.existsSync(resolvedElectron)) candidatosGrande.push(resolvedElectron);
+    } catch {}
+  }
+  if (fs.existsSync(electronDistExe)) candidatosGrande.push(electronDistExe);
+  candidatosGrande.push(
+    process.execPath,
+    path.join(__dirname, '..', 'vendor', 'rclone.exe'),
+    path.join(process.env.SystemRoot || 'C:\\Windows', 'explorer.exe')
+  );
+
+  let fixtureGrande = null;
+  for (const cand of candidatosGrande) {
+    if (!cand || !fs.existsSync(cand)) continue;
+    let f = null;
+    try {
+      f = fs.openSync(cand, 'r');
+      const sz = fs.fstatSync(f).size;
+      if (sz <= MB) continue;
+      const cab = Buffer.alloc(Math.min(MB, sz));
+      fs.readSync(f, cab, 0, cab.length, 0);
+      const reg = regiaoIconesPE(cab);
+      if (reg && reg.inicio >= MB && reg.inicio + reg.tam <= sz) {
+        fixtureGrande = { caminho: cand, tam: sz, pe: reg };
+        break;
+      }
+    } catch {}
+    finally { if (f !== null) fs.closeSync(f); }
+  }
+  assert.ok(fixtureGrande, 'nenhum .exe PE grande com seção de recursos (.rsrc) após o 1º MB encontrado');
+
+  const fd = fs.openSync(fixtureGrande.caminho, 'r');
+  const tamGrande = fixtureGrande.tam;
   const lerArq = (o, n) => { const b = Buffer.alloc(Math.min(n, tamGrande - o)); fs.readSync(fd, b, 0, b.length, o); return b; };
   const grande = { subarray: (s, e) => lerArq(s, e - s) };
-  const pe = regiaoIconesPE(lerArq(0, MB));
-  assert.ok(pe.inicio > 100 * MB, 'no electron.exe os ícones ficam lá no fim');
+  const pe = fixtureGrande.pe;
+  if (path.basename(fixtureGrande.caminho).toLowerCase() === 'electron.exe') {
+    assert.ok(pe.inicio > 100 * MB, 'no electron.exe os ícones ficam lá no fim');
+  } else {
+    assert.ok(pe.inicio >= MB && pe.inicio + pe.tam <= tamGrande, 'seção de recursos (.rsrc) do .exe após o 1º MB');
+  }
   const dir = path.join(tmp, 'previas');
   const falso = () => {
     const t = new TelegramStorage({ apiId: 1, apiHash: 'a'.repeat(32), session: '', cacheDir: dir });
@@ -53,7 +96,8 @@ const EXE = path.join(process.env.SystemRoot || 'C:\\Windows', 'regedit.exe');
   let baixados = [];
   const pexe = { msgId: 7, size: tamGrande, chat: { type: 'self' } };
   const esperado = [0];
-  for (let o = Math.floor(pe.inicio / MB) * MB; o < pe.inicio + pe.tam; o += MB) if (o > 0) esperado.push(o);
+  for (let o = Math.floor(pe.inicio / MB) * MB; o < pe.inicio + pe.tam && esperado.length < 7; o += MB) if (o > 0) esperado.push(o);
+  assert.ok(esperado.length >= 2, 'deve pré-carregar cabeçalho e trecho dos ícones');
   const t1 = falso();
   t1.preaquecer([{ path: '/Programas/app.exe', parts: [pexe] }]);
   for (let i = 0; i < 250 && (t1._trabalhando || t1._filaPrev.length || t1.previas.info().arquivos < esperado.length); i++) await sleep(20);
@@ -61,11 +105,12 @@ const EXE = path.join(process.env.SystemRoot || 'C:\\Windows', 'regedit.exe');
   assert.deepStrictEqual([...new Set(baixados)].sort((a, b) => a - b), esperado);
   const t2 = falso(); baixados = [];
   const ler = async (s, e) => { const out = []; for await (const b of t2.readRange(pexe, s, e)) out.push(b); return Buffer.concat(out); };
+  const tamAmostra = Math.min(1000, pe.tam);
   assert.ok((await ler(0, 4095)).equals(grande.subarray(0, 4096)));
-  assert.ok((await ler(pe.inicio, pe.inicio + 999)).equals(grande.subarray(pe.inicio, pe.inicio + 1000)));
+  assert.ok((await ler(pe.inicio, pe.inicio + tamAmostra - 1)).equals(grande.subarray(pe.inicio, pe.inicio + tamAmostra)));
   assert.deepStrictEqual(baixados, [], 'cabeçalho e ícones vieram do cache em disco');
   fs.closeSync(fd);
-  console.log('OK: .exe — começo e pedaço dos ícones pré-carregados e guardados');
+  console.log(`OK: .exe (${path.basename(fixtureGrande.caminho)}) — começo e pedaço dos ícones pré-carregados e guardados`);
 
   // ---------- pré-carregador do Windows (thumbcache/iconcache) ----------
   const pasta = path.join(tmp, 'unidade');

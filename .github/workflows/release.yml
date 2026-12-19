@@ -220,12 +220,37 @@ jobs:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
         run: |
           $ErrorActionPreference = 'Stop'
+          if (Get-Variable -Name PSNativeCommandUseErrorActionPreference -ErrorAction SilentlyContinue) {
+            $PSNativeCommandUseErrorActionPreference = $false
+          }
           $utf8NoBom = [System.Text.UTF8Encoding]::new($false)
           [Console]::OutputEncoding = $utf8NoBom
           $OutputEncoding = $utf8NoBom
 
-          npm run dist
-          if ($LASTEXITCODE -ne 0) { throw "npm run dist 建置失敗（exit $LASTEXITCODE）" }
+          $buffer = New-Object System.Collections.Generic.List[string]
+          $prevEap = $ErrorActionPreference
+          $ErrorActionPreference = 'Continue'
+          try {
+            & npm run dist 2>&1 | ForEach-Object {
+              $line = $_.ToString()
+              Write-Host $line
+              $buffer.Add($line)
+            }
+            $code = $LASTEXITCODE
+          } finally {
+            $ErrorActionPreference = $prevEap
+          }
+          if ($code -ne 0) {
+            $tailCount = [math]::Min(30, $buffer.Count)
+            $tail = if ($tailCount -gt 0) {
+              ($buffer.GetRange($buffer.Count - $tailCount, $tailCount) -join "`n")
+            } else {
+              '（無輸出內容）'
+            }
+            $escaped = $tail.Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
+            Write-Host "::error title=npm run dist ($code)::$escaped"
+            throw "npm run dist 建置失敗（exit $code）"
+          }
 
       - name: 整理固定名稱發布資產並計算 SHA-256 校驗碼
         run: |
