@@ -11,6 +11,7 @@ const { execFileSync } = require('child_process');
 const ROOT = path.resolve(__dirname, '..');
 const i18n = require('../src/i18n');
 const cifra = require('../src/cifra');
+const { Engine, validarChaveApi } = require('../src/engine');
 const { categoria, nomeSeguro, importarConversas } = require('../src/sync');
 const { IndexStore } = require('../src/index-store');
 
@@ -265,6 +266,109 @@ function assertDictParity(dirRel, expectedMinKeys) {
       fs.rmSync(tmp, { recursive: true, force: true });
     }
     console.log('OK: cifra.js, sync.js e index-store.js verificados em zh-TW, zh-CN e pt-BR');
+
+    // 4b) definirChaveApi / limparChaveApi: validação localizada, prioridade, estado/config e zero vazamento de apiHash
+    const tmpApi = fs.mkdtempSync(path.join(os.tmpdir(), 'tdapi-'));
+    const prevApiId = process.env.TELEDISCO_API_ID;
+    const prevApiHash = process.env.TELEDISCO_API_HASH;
+    try {
+      delete process.env.TELEDISCO_API_ID;
+      delete process.env.TELEDISCO_API_HASH;
+      const hasDat = fs.existsSync(path.join(ROOT, 'src', 'chave-api.dat'));
+
+      const apiErrByLocale = {
+        'zh-TW': { id: /純數字/, hash: /十六進位/ },
+        'zh-CN': { id: /纯数字/, hash: /十六进制/ },
+        'pt-BR': { id: /apenas números/, hash: /32 caracteres hexadecimais/ },
+      };
+
+      const savedConfigs = [];
+      const apiLogs = [];
+      const eng = new Engine({
+        dataDir: tmpApi,
+        rclonePath: 'x',
+        config: {},
+        saveConfig: (c) => savedConfigs.push({ ...c }),
+        log: (line) => apiLogs.push(line),
+      });
+
+      if (!hasDat) {
+        const s0 = eng.state();
+        assert.strictEqual(s0.temChave, false, 'sem chave embutida/config: temChave deve ser false');
+        assert.strictEqual(s0.hasApi, false, 'sem chave embutida/config: hasApi deve ser false');
+        assert.strictEqual(s0.chaveEmbutida, false, 'sem chave embutida: chaveEmbutida deve ser false');
+        assert.strictEqual(eng._api(), null);
+      }
+
+      const secretBadHash = 'zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz';
+      for (const loc of LOCALES) {
+        i18n.setLocale(loc);
+        const exp = apiErrByLocale[loc];
+        assert.throws(() => validarChaveApi('', 'a'.repeat(32)), exp.id);
+        assert.throws(() => eng.definirChaveApi('abc123', 'a'.repeat(32)), exp.id);
+        assert.throws(() => eng.definirChaveApi('-42', 'a'.repeat(32)), exp.id);
+        assert.throws(() => eng.definirChaveApi('123456', 'short'), exp.hash);
+        assert.throws(
+          () => eng.definirChaveApi('123456', secretBadHash),
+          (err) => exp.hash.test(err.message) && !err.message.includes(secretBadHash)
+        );
+      }
+      assert.strictEqual(savedConfigs.length, 0, 'entradas inválidas não devem persistir config');
+
+      // Salvamento válido com espaços extras nas bordas
+      i18n.setLocale('zh-TW');
+      const secretHash = '0123456789abcdef0123456789ABCDEF';
+      const stAfter = eng.definirChaveApi('  24681357  ', `  ${secretHash}  `);
+      assert.strictEqual(savedConfigs.length, 1);
+      assert.strictEqual(savedConfigs[0].apiId, '24681357');
+      assert.strictEqual(savedConfigs[0].apiHash, secretHash);
+      assert.strictEqual(stAfter.temChave, true);
+      assert.strictEqual(stAfter.hasApi, true);
+      assert.ok(!JSON.stringify(stAfter).includes(secretHash), 'state() nunca deve expor apiHash');
+      assert.ok(!apiLogs.join('\n').includes(secretHash), 'logs nunca devem registrar apiHash');
+      if (!hasDat) {
+        assert.strictEqual(stAfter.chaveEmbutida, false);
+        assert.deepStrictEqual(eng._api(), { apiId: '24681357', apiHash: secretHash });
+      }
+
+      // Prioridade: chave embutida/env tem precedência sobre chave do usuário
+      process.env.TELEDISCO_API_ID = '99887766';
+      process.env.TELEDISCO_API_HASH = 'f'.repeat(32);
+      assert.deepStrictEqual(eng._api(), { apiId: '99887766', apiHash: 'f'.repeat(32) });
+      const stEnv = eng.state();
+      assert.strictEqual(stEnv.chaveEmbutida, true);
+      assert.strictEqual(stEnv.temChave, true);
+      delete process.env.TELEDISCO_API_ID;
+      delete process.env.TELEDISCO_API_HASH;
+
+      // Limpeza de chave própria
+      const stCleared = eng.limparChaveApi();
+      assert.strictEqual(eng.config.apiId, undefined);
+      assert.strictEqual(eng.config.apiHash, undefined);
+      if (!hasDat) {
+        assert.strictEqual(stCleared.temChave, false);
+        assert.strictEqual(stCleared.hasApi, false);
+        assert.strictEqual(eng._api(), null);
+      }
+
+      // Verifica CSP estrito e elementos/IPC da tela de configuração da chave API
+      assert.ok(!/\bstyle\s*=/i.test(html), 'renderer/index.html não deve conter atributos inline style=');
+      assert.ok(!/<script(?![^>]*\bsrc=)[^>]*>/i.test(html), 'renderer/index.html não deve conter <script> inline');
+      for (const id of ['avisoSemChave', 'campoApiId', 'campoApiHash', 'btnSalvarChaveApi', 'btnAbrirMyTelegram']) {
+        assert.ok(html.includes(`id="${id}"`), `renderer/index.html deve conter #${id}`);
+      }
+      const preloadSrc = fs.readFileSync(path.join(ROOT, 'preload.js'), 'utf8');
+      const mainSrc = fs.readFileSync(path.join(ROOT, 'main.js'), 'utf8');
+      assert.ok(preloadSrc.includes('definirChaveApi') && preloadSrc.includes('abrirExterno') && preloadSrc.includes('limparChaveApi'));
+      assert.ok(mainSrc.includes("'definir-chave-api'") && mainSrc.includes("'limpar-chave-api'") && mainSrc.includes("'abrir-externo'"));
+    } finally {
+      if (prevApiId === undefined) delete process.env.TELEDISCO_API_ID;
+      else process.env.TELEDISCO_API_ID = prevApiId;
+      if (prevApiHash === undefined) delete process.env.TELEDISCO_API_HASH;
+      else process.env.TELEDISCO_API_HASH = prevApiHash;
+      fs.rmSync(tmpApi, { recursive: true, force: true });
+    }
+    console.log('OK: definirChaveApi/limparChaveApi (validação, prioridade, config/estado, CSP, sem vazamento de apiHash)');
 
     // 5) scripts/zh-l10n.js --verify
     const verifyOut = execFileSync(

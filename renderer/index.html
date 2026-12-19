@@ -42,7 +42,36 @@
     </div>
     <p class="sub" data-i18n-html="login.subtitleHtml">登入後一切自動完成：系統會在您的帳號建立私人頻道 <b>Xerife TeleDisco</b>，並自動掛載虛擬磁碟機。</p>
     <div class="aviso beta" data-i18n-html="beta.warningHtml">⚠️ <b>測試版本。</b> TeleDisco 仍在測試階段：請僅用於已在其他地方備份的檔案，目前切勿將唯一的重要或個人檔案存放在此。</div>
-    <p class="erro-inline oculto" id="semChave" data-i18n="login.missingKey">此份 TeleDisco 副本不完整（缺少應用程式金鑰）。請從 Xerife Tech 頻道重新下載。</p>
+    <div class="cartao cartao-chave-api oculto" id="avisoSemChave">
+      <div class="chave-api-topo">
+        <h2 data-i18n="login.apiSetupTitle">首次使用：設定您的免費 Telegram API 金鑰</h2>
+        <span class="badge-opensource" data-i18n="login.apiSetupBadge">開源版</span>
+      </div>
+      <p class="dica" data-i18n="login.apiSetupDesc">此開源版本不內嵌第三方私有 API 金鑰，更安全透明。您只需約 1 分鐘即可於 my.telegram.org 免費取得個人專用的 API ID 與 API Hash，並直接開始登入。</p>
+      <ol class="passos passos-api">
+        <li data-i18n-html="login.apiSetupStep1Html">開啟 <b>my.telegram.org</b> 並使用您的 Telegram 手機號碼登入。</li>
+        <li data-i18n-html="login.apiSetupStep2Html">點選 <b>API development tools</b>，填寫應用程式名稱與簡稱（例如 <code>TeleDisco</code>）後建立。</li>
+        <li data-i18n-html="login.apiSetupStep3Html">複製 <b>App api_id</b>（純數字）與 <b>App api_hash</b>（32 位元十六進位字串）貼到下方欄位。</li>
+      </ol>
+      <div class="acoes">
+        <button type="button" class="sec" id="btnAbrirMyTelegram" data-i18n="login.apiSetupOpenPortalBtn">前往 my.telegram.org 免費申請 ↗</button>
+      </div>
+      <div class="linha">
+        <label>
+          <span data-i18n="login.apiIdLabel">API ID（純數字）</span>
+          <input id="campoApiId" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" data-i18n-placeholder="login.apiIdPlaceholder" placeholder="例如：12345678">
+        </label>
+        <label class="largo">
+          <span data-i18n="login.apiHashLabel">API Hash（32 位元十六進位）</span>
+          <input id="campoApiHash" type="password" autocomplete="off" spellcheck="false" data-i18n-placeholder="login.apiHashPlaceholder" placeholder="貼上 32 位元 API Hash">
+        </label>
+      </div>
+      <p class="erro-inline oculto" id="erroChaveApi"></p>
+      <div class="acoes">
+        <button type="button" class="prim" id="btnSalvarChaveApi" data-i18n="login.apiSaveBtn">儲存並繼續登入</button>
+      </div>
+      <p class="dica" data-i18n="login.apiSetupSecurityNote">🔒 API Hash 將以 Windows DPAPI / AES-256-GCM 加密儲存於本機，絕不會上傳或寫入紀錄檔。</p>
+    </div>
     <div class="cartao oculto" id="passoReconectando">
       <h2 data-i18n="login.reconnectingTitle">正在登入您的帳號…</h2>
       <p class="dica" id="dicaReconectando" data-i18n="login.reconnectingHint">正在使用已儲存的登入工作階段，無需重新掃描。</p>
@@ -79,6 +108,10 @@
       <label><span data-i18n="login.twoFactorLabel">Telegram 雲端密碼</span><input id="senha" type="password" autocomplete="off"></label>
       <div class="acoes"><button class="prim" id="btSenha" data-i18n="login.confirm">確認</button></div>
     </div>
+    <p class="dica chave-api-rodape oculto" id="trocarChaveApiWrap">
+      <span data-i18n="login.customApiActive">目前使用您自行設定的 Telegram API 金鑰。</span>
+      <a href="#" id="lnkTrocarChaveApi" data-i18n="login.changeApiKeyLink">變更或重設金鑰</a>
+    </p>
   </section>
 
   <!-- Drive Dashboard -->

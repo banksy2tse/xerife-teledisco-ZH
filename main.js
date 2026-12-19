@@ -269,6 +269,30 @@ ipcMain.handle('definir-idioma', (_e, novo) => {
   return i18n.getClientPayload();
 });
 
+ipcMain.handle('definir-chave-api', wrap((apiId, apiHash) => {
+  const state = engine.definirChaveApi(apiId, apiHash);
+  send('estado', state);
+  updateTray(state);
+  if (state.temChave && state.status === 'desconectado') {
+    engine.startQr().catch((e) => send('erro', traduz(e)));
+  }
+  return state;
+}));
+ipcMain.handle('limpar-chave-api', wrap(() => {
+  delete naoLidos.apiHash;
+  const state = engine.limparChaveApi();
+  send('estado', state);
+  updateTray(state);
+  return state;
+}));
+ipcMain.handle('abrir-externo', wrap((url) => {
+  let parsed;
+  try { parsed = new URL(String(url || '')); }
+  catch { throw new Error(t('main.invalidUrl')); }
+  if (parsed.protocol !== 'https:') throw new Error(t('main.invalidUrl'));
+  return shell.openExternal(parsed.toString());
+}));
+
 ipcMain.handle('estado', wrap(async () => engine.state()));
 ipcMain.handle('enviarCodigo', wrap((phone) => engine.sendCode(phone)));
 ipcMain.handle('entrar', wrap((code) => engine.signIn(code)));

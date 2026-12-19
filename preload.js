@@ -36,5 +36,8 @@ contextBridge.exposeInMainWorld('api', {
   cifraTrocar: call('cifraTrocar'),
   obterIdioma: () => ipcRenderer.invoke('obter-idioma'),
   definirIdioma: (idioma) => ipcRenderer.invoke('definir-idioma', idioma),
+  definirChaveApi: (apiId, apiHash) => ipcRenderer.invoke('definir-chave-api', apiId, apiHash),
+  limparChaveApi: () => ipcRenderer.invoke('limpar-chave-api'),
+  abrirExterno: (url) => ipcRenderer.invoke('abrir-externo', url),
   aoMudarEstado: (fn) => ipcRenderer.on('estado', (_e, s) => fn(s)),
 });

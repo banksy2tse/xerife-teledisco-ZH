@@ -1,0 +1,524 @@
+name: 建置並發布中文版 Windows 安裝檔 (Build & Release)
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release 標籤版本號（例如 v0.10.0-zh）'
+        required: true
+        type: string
+        default: 'v0.10.0-zh'
+      prerelease:
+        description: '是否標記為 Pre-release（保持取消勾選才能讓 README 最新下載連結生效）'
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  build-and-release:
+    name: 建置並發布 Windows 中文版執行檔
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+
+    steps:
+      - name: 檢出程式碼
+        uses: actions/checkout@v4
+
+      - name: 設定 Node.js 22 與 npm 快取
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: 下載官方開源 rclone.exe 與 winfsp.msi
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ProgressPreference = 'SilentlyContinue'
+          $utf8NoBom = [System.Text.UTF8Encoding]::new($false)
+          [Console]::OutputEncoding = $utf8NoBom
+          $OutputEncoding = $utf8NoBom
+
+          $apiHeaders = @{
+            'Accept'               = 'application/vnd.github+json'
+            'Authorization'        = "Bearer $($env:GITHUB_TOKEN)"
+            'User-Agent'           = 'xerife-teledisco-ZH-release-workflow'
+            'X-GitHub-Api-Version' = '2022-11-28'
+          }
+          $downloadHeaders = @{
+            'User-Agent' = 'xerife-teledisco-ZH-release-workflow'
+          }
+
+          New-Item -ItemType Directory -Path 'vendor' -Force | Out-Null
+          $tmpDir = Join-Path ([System.IO.Path]::GetTempPath()) ("teledisco-vendor-" + [guid]::NewGuid().ToString('N'))
+          New-Item -ItemType Directory -Path $tmpDir -Force | Out-Null
+
+          try {
+            # 1. 下載官方最新 Windows amd64 rclone
+            Write-Host '正在查詢 rclone 最新官方 Release...'
+            $rcloneRelease = Invoke-RestMethod -Uri 'https://api.github.com/repos/rclone/rclone/releases/latest' -Headers $apiHeaders -MaximumRetryCount 3 -RetryIntervalSec 5
+            $rcloneVersion = [string]$rcloneRelease.tag_name
+            $rcloneAsset = $rcloneRelease.assets | Where-Object { $_.name -like 'rclone-*-windows-amd64.zip' } | Select-Object -First 1
+            if (-not $rcloneAsset) {
+              throw "找不到 rclone 最新版本（$rcloneVersion）的 windows-amd64.zip 資產。"
+            }
+            Write-Host "已找到 rclone 官方版本：$rcloneVersion（$($rcloneAsset.name)）"
+
+            $rcloneZip = Join-Path $tmpDir $rcloneAsset.name
+            $rcloneExtractDir = Join-Path $tmpDir 'rclone-extract'
+            Invoke-WebRequest -Uri $rcloneAsset.browser_download_url -Headers $downloadHeaders -OutFile $rcloneZip -MaximumRetryCount 3 -RetryIntervalSec 5
+            Expand-Archive -Path $rcloneZip -DestinationPath $rcloneExtractDir -Force
+
+            $rcloneExe = Get-ChildItem -Path $rcloneExtractDir -Filter 'rclone.exe' -Recurse -File | Select-Object -First 1
+            if (-not $rcloneExe) {
+              throw "解壓 $($rcloneAsset.name) 後找不到 rclone.exe。"
+            }
+            Copy-Item -Path $rcloneExe.FullName -Destination 'vendor/rclone.exe' -Force
+
+            # 2. 下載官方最新 WinFsp MSI
+            Write-Host '正在查詢 WinFsp 最新官方 Release...'
+            $winfspRelease = Invoke-RestMethod -Uri 'https://api.github.com/repos/winfsp/winfsp/releases/latest' -Headers $apiHeaders -MaximumRetryCount 3 -RetryIntervalSec 5
+            $winfspVersion = [string]$winfspRelease.tag_name
+            $winfspAsset = $winfspRelease.assets | Where-Object { $_.name -like 'winfsp-*.msi' } | Select-Object -First 1
+            if (-not $winfspAsset) {
+              throw "找不到 WinFsp 最新版本（$winfspVersion）的 winfsp-*.msi 資產。"
+            }
+            Write-Host "已找到 WinFsp 官方版本：$winfspVersion（$($winfspAsset.name)）"
+
+            Invoke-WebRequest -Uri $winfspAsset.browser_download_url -Headers $downloadHeaders -OutFile 'vendor/winfsp.msi' -MaximumRetryCount 3 -RetryIntervalSec 5
+
+            # 3. 驗證檔案存在且大小 > 1 MB
+            $minBytes = 1MB
+            foreach ($file in @('vendor/rclone.exe', 'vendor/winfsp.msi')) {
+              if (-not (Test-Path -LiteralPath $file -PathType Leaf)) {
+                throw "缺少必要相依檔：$file"
+              }
+              $item = Get-Item -LiteralPath $file
+              if ($item.Length -le $minBytes) {
+                throw "$file 檔案異常過小（$($item.Length) 位元組，預期 > $minBytes 位元組）。"
+              }
+              $mb = [math]::Round($item.Length / 1MB, 2)
+              Write-Host "✅ 已驗證 $file（$mb MB）"
+            }
+
+            $envLines = @(
+              "RCLONE_VERSION=$rcloneVersion"
+              "RCLONE_ASSET=$($rcloneAsset.name)"
+              "WINFSP_VERSION=$winfspVersion"
+              "WINFSP_ASSET=$($winfspAsset.name)"
+            ) -join "`n"
+            [System.IO.File]::AppendAllText($env:GITHUB_ENV, ($envLines + "`n"), $utf8NoBom)
+          } finally {
+            Remove-Item -Path $tmpDir -Recurse -Force -ErrorAction SilentlyContinue
+          }
+
+      - name: 選用：寫入內建 Telegram API 金鑰
+        env:
+          TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
+          TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if (Get-Variable -Name PSNativeCommandUseErrorActionPreference -ErrorAction SilentlyContinue) {
+            $PSNativeCommandUseErrorActionPreference = $false
+          }
+          $utf8NoBom = [System.Text.UTF8Encoding]::new($false)
+          [Console]::OutputEncoding = $utf8NoBom
+          $OutputEncoding = $utf8NoBom
+
+          $hasId = -not [string]::IsNullOrWhiteSpace($env:TELEGRAM_API_ID)
+          $hasHash = -not [string]::IsNullOrWhiteSpace($env:TELEGRAM_API_HASH)
+
+          if ($hasId -and $hasHash) {
+            Write-Host '偵測到 TELEGRAM_API_ID 與 TELEGRAM_API_HASH Secrets，正在產生內建金鑰檔...'
+            & node build/definir-chave.js ($env:TELEGRAM_API_ID.Trim()) ($env:TELEGRAM_API_HASH.Trim()) | Out-Null
+            if ($LASTEXITCODE -ne 0) {
+              throw "寫入內建 Telegram API 金鑰失敗（exit $LASTEXITCODE）。請確認 TELEGRAM_API_ID 為 3 至 12 位數字，TELEGRAM_API_HASH 為 32 位十六進位字串。"
+            }
+            if (-not (Test-Path -LiteralPath 'src/chave-api.dat' -PathType Leaf)) {
+              throw '執行 build/definir-chave.js 後找不到 src/chave-api.dat。'
+            }
+            [System.IO.File]::AppendAllText($env:GITHUB_ENV, "BAKED_API_KEY=true`n", $utf8NoBom)
+            Write-Host '✅ 已寫入內建 Telegram API 金鑰（src/chave-api.dat），不會輸出任何密鑰內容。'
+          } else {
+            if ($hasId -xor $hasHash) {
+              Write-Host '::warning::僅設定了 TELEGRAM_API_ID 或 TELEGRAM_API_HASH 其中一項，已略過內建金鑰寫入。'
+            }
+            [System.IO.File]::AppendAllText($env:GITHUB_ENV, "BAKED_API_KEY=false`n", $utf8NoBom)
+            Write-Host 'ℹ️ 未設定內建 Telegram API 金鑰：本次建置將採用首次啟動時於中文登入畫面填入個人 my.telegram.org 金鑰的模式。'
+          }
+
+      - name: 安裝專案相依套件 (npm ci)
+        run: |
+          $ErrorActionPreference = 'Stop'
+          npm ci
+          if ($LASTEXITCODE -ne 0) { throw "npm ci 失敗（exit $LASTEXITCODE）" }
+
+      - name: 執行中文化完整性驗證與全套測試
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $utf8NoBom = [System.Text.UTF8Encoding]::new($false)
+          [Console]::OutputEncoding = $utf8NoBom
+          $OutputEncoding = $utf8NoBom
+
+          Write-Host '--- 1/2 執行 npm run l10n:verify ---'
+          npm run l10n:verify
+          if ($LASTEXITCODE -ne 0) { throw "npm run l10n:verify 未通過（exit $LASTEXITCODE）" }
+
+          Write-Host '--- 2/2 執行 npm test ---'
+          npm test
+          if ($LASTEXITCODE -ne 0) { throw "npm test 未通過（exit $LASTEXITCODE）" }
+
+          Write-Host '✅ 中文化驗證與全套測試均 100% 通過。'
+
+      - name: 建置 Windows 安裝版與可攜版執行檔 (npm run dist)
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $utf8NoBom = [System.Text.UTF8Encoding]::new($false)
+          [Console]::OutputEncoding = $utf8NoBom
+          $OutputEncoding = $utf8NoBom
+
+          npm run dist
+          if ($LASTEXITCODE -ne 0) { throw "npm run dist 建置失敗（exit $LASTEXITCODE）" }
+
+      - name: 整理固定名稱發布資產並計算 SHA-256 校驗碼
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $utf8NoBom = [System.Text.UTF8Encoding]::new($false)
+          [Console]::OutputEncoding = $utf8NoBom
+          $OutputEncoding = $utf8NoBom
+
+          $pkg = Get-Content -LiteralPath 'package.json' -Raw -Encoding utf8 | ConvertFrom-Json
+          $appVersion = [string]$pkg.version
+          if ([string]::IsNullOrWhiteSpace($appVersion)) {
+            throw '無法從 package.json 讀取 version 欄位。'
+          }
+
+          $srcInstaller = Join-Path 'dist' "Xerife-TeleDisco-$appVersion-instalador.exe"
+          $srcPortable  = Join-Path 'dist' "Xerife-TeleDisco-$appVersion-portatil.exe"
+
+          foreach ($src in @($srcInstaller, $srcPortable)) {
+            if (-not (Test-Path -LiteralPath $src -PathType Leaf)) {
+              Write-Host '目前 dist/ 目錄內容：'
+              Get-ChildItem -Path 'dist' -ErrorAction SilentlyContinue | Format-Table Name, Length -AutoSize | Out-String | Write-Host
+              throw "找不到預期的建置成品：$src"
+            }
+            $size = (Get-Item -LiteralPath $src).Length
+            if ($size -le 10MB) {
+              throw "建置成品異常過小：$src（$size 位元組）"
+            }
+          }
+
+          $outDir = 'release-assets'
+          if (Test-Path -LiteralPath $outDir) {
+            Remove-Item -LiteralPath $outDir -Recurse -Force
+          }
+          New-Item -ItemType Directory -Path $outDir -Force | Out-Null
+
+          $dstInstaller = Join-Path $outDir 'Xerife-TeleDisco-Instalador.exe'
+          $dstPortable  = Join-Path $outDir 'Xerife-TeleDisco-Portatil.exe'
+          $dstChecksums = Join-Path $outDir 'SHA256SUMS.txt'
+
+          Copy-Item -LiteralPath $srcInstaller -Destination $dstInstaller -Force
+          Copy-Item -LiteralPath $srcPortable  -Destination $dstPortable  -Force
+
+          $hashInstaller = (Get-FileHash -LiteralPath $dstInstaller -Algorithm SHA256).Hash.ToLowerInvariant()
+          $hashPortable  = (Get-FileHash -LiteralPath $dstPortable  -Algorithm SHA256).Hash.ToLowerInvariant()
+          $sizeInstallerMb = [math]::Round((Get-Item -LiteralPath $dstInstaller).Length / 1MB, 2)
+          $sizePortableMb  = [math]::Round((Get-Item -LiteralPath $dstPortable).Length / 1MB, 2)
+
+          $checksumContent = @(
+            "$hashInstaller  Xerife-TeleDisco-Instalador.exe"
+            "$hashPortable  Xerife-TeleDisco-Portatil.exe"
+          ) -join "`n"
+          [System.IO.File]::WriteAllText($dstChecksums, ($checksumContent + "`n"), $utf8NoBom)
+
+          Write-Host "✅ 已準備發布資產："
+          Write-Host "  - $dstInstaller ($sizeInstallerMb MB) SHA256=$hashInstaller"
+          Write-Host "  - $dstPortable ($sizePortableMb MB) SHA256=$hashPortable"
+          Write-Host "  - $dstChecksums"
+
+          $envLines = @(
+            "APP_VERSION=$appVersion"
+            "SHA256_INSTALADOR=$hashInstaller"
+            "SHA256_PORTATIL=$hashPortable"
+            "SIZE_INSTALADOR_MB=$sizeInstallerMb"
+            "SIZE_PORTATIL_MB=$sizePortableMb"
+          ) -join "`n"
+          [System.IO.File]::AppendAllText($env:GITHUB_ENV, ($envLines + "`n"), $utf8NoBom)
+
+      - name: 建立或更新 GitHub Release 並上傳安裝檔
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+          INPUT_PRERELEASE: ${{ inputs.prerelease }}
+          REF_NAME: ${{ github.ref_name }}
+          COMMIT_SHA: ${{ github.sha }}
+          REPO: ${{ github.repository }}
+          SERVER_URL: ${{ github.server_url }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if (Get-Variable -Name PSNativeCommandUseErrorActionPreference -ErrorAction SilentlyContinue) {
+            $PSNativeCommandUseErrorActionPreference = $false
+          }
+          $utf8NoBom = [System.Text.UTF8Encoding]::new($false)
+          [Console]::OutputEncoding = $utf8NoBom
+          $OutputEncoding = $utf8NoBom
+
+          function Invoke-Native {
+            param(
+              [Parameter(Mandatory)][string]$FilePath,
+              [string[]]$Arguments = @()
+            )
+            $prevEap = $ErrorActionPreference
+            $ErrorActionPreference = 'Continue'
+            try {
+              $lines = & $FilePath @Arguments 2>&1 | ForEach-Object { $_.ToString() }
+              $code = $LASTEXITCODE
+            } finally {
+              $ErrorActionPreference = $prevEap
+            }
+            [pscustomobject]@{
+              ExitCode = $code
+              Output   = ($lines -join "`n").Trim()
+            }
+          }
+
+          function Assert-Native {
+            param(
+              [Parameter(Mandatory)][string]$FilePath,
+              [string[]]$Arguments = @(),
+              [string]$ErrorContext = ''
+            )
+            $res = Invoke-Native -FilePath $FilePath -Arguments $Arguments
+            if ($res.ExitCode -ne 0) {
+              $ctx = if ($ErrorContext) { "$ErrorContext`n" } else { '' }
+              throw "${ctx}指令失敗（exit $($res.ExitCode)）：$FilePath $($Arguments -join ' ')`n$($res.Output)"
+            }
+            return $res
+          }
+
+          function Expand-Template {
+            param(
+              [Parameter(Mandatory)][string]$Template,
+              [Parameter(Mandatory)][hashtable]$Values
+            )
+            $result = $Template
+            foreach ($key in $Values.Keys) {
+              $result = $result.Replace($key, [string]$Values[$key])
+            }
+            return $result
+          }
+
+          $tag = if ($env:EVENT_NAME -eq 'workflow_dispatch') {
+            $env:INPUT_TAG.Trim()
+          } else {
+            $env:REF_NAME.Trim()
+          }
+          if ([string]::IsNullOrWhiteSpace($tag) -or $tag -notmatch '^v[0-9A-Za-z._-]+$') {
+            throw "無效的 Release 標籤版本號：「$tag」（須以 v 開頭，例如 v0.10.0-zh）。"
+          }
+
+          $isPrerelease = ($env:EVENT_NAME -eq 'workflow_dispatch') -and ($env:INPUT_PRERELEASE -ieq 'true')
+          $releaseTitle = "Xerife TeleDisco 中文版 ($tag)"
+          $bakedKey = ($env:BAKED_API_KEY -ieq 'true')
+
+          $apiKeyNotes = if ($bakedKey) {
+            @'
+          ### 🔑 Telegram API 金鑰狀態
+          - 本次建置已內建 Telegram 應用程式 API 金鑰，下載後直接使用手機 Telegram 掃描 QR Code 或手機號碼即可登入。
+          '@
+          } else {
+            @'
+          ### 🔑 首次啟動設定 Telegram API 金鑰（只需設定一次）
+          本版本由開源工作流程公開建置，未內嵌私人 API 金鑰。首次開啟程式時，請直接在中文登入畫面依照提示操作：
+          1. 前往 Telegram 官方開發者頁面 [my.telegram.org](https://my.telegram.org)（*API development tools*）免費建立個人應用程式。
+          2. 將取得的 `API ID` 與 `API Hash` 直接貼入登入畫面的設定卡片並點擊「儲存並繼續登入」。
+          3. 金鑰會透過 Windows 加密安全保存於本機（僅需設定一次），儲存後即可立即以 QR Code 或手機號碼登入並掛載雲端硬碟！
+          '@
+          }
+
+          $notesTemplate = @'
+          ## 🌐 Xerife TeleDisco 中文在地化版（`{{TAG}}`）
+
+          本 Release 為基於原作者 **Xerife Tech** 原始專案 [XerifeTech-code/xerife-teledisco](https://github.com/XerifeTech-code/xerife-teledisco) 製作之**繁體中文／簡體中文在地化 Windows 建置版本**（核心版本 `v{{APP_VERSION}}`）。
+
+          ### ⬇️ 下載檔案
+          | 檔案 | 大小 | 說明 |
+          |---|---|---|
+          | [**Xerife-TeleDisco-Instalador.exe**]({{SERVER_URL}}/{{REPO}}/releases/download/{{TAG}}/Xerife-TeleDisco-Instalador.exe) | {{SIZE_INSTALADOR_MB}} MB | 完整安裝版：繁／簡中文多語系 NSIS 安裝精靈、建立捷徑、支援開機自動啟動，並自動安裝 WinFsp |
+          | [**Xerife-TeleDisco-Portatil.exe**]({{SERVER_URL}}/{{REPO}}/releases/download/{{TAG}}/Xerife-TeleDisco-Portatil.exe) | {{SIZE_PORTATIL_MB}} MB | 免安裝可攜版：直接執行，所有資料儲存於 `.exe` 同目錄的 `TeleDisco-dados` 資料夾中 |
+          | [**SHA256SUMS.txt**]({{SERVER_URL}}/{{REPO}}/releases/download/{{TAG}}/SHA256SUMS.txt) | — | 執行檔 SHA-256 完整性校驗碼 |
+
+          > 💡 若 Windows SmartScreen 顯示「Windows 已保護您的電腦」，請點擊 **其他資訊 › 仍要執行**（開源免費軟體未購買付費程式碼簽章）。
+
+          ### ✨ 中文化與版本特色
+          - **完整繁／簡中文介面：** 預設繁體中文（`zh-TW`），可於登入畫面與「選項」中一鍵即時切換繁體中文、簡體中文（`zh-CN`）或原始巴西葡萄牙文（`pt-BR`），視窗標題、系統匣選單與日誌同步更新。
+          - **多語系 NSIS 安裝程式：** 安裝精靈內建繁體中文與簡體中文介面，並自動安裝隨附的 WinFsp 虛擬磁碟機驅動程式。
+          - **內含官方開源相依元件：**
+            - **rclone：** `{{RCLONE_VERSION}}`（來源：`rclone/rclone` 官方 Release `{{RCLONE_ASSET}}`）
+            - **WinFsp：** `{{WINFSP_VERSION}}`（來源：`winfsp/winfsp` 官方 Release `{{WINFSP_ASSET}}`）
+
+          {{API_KEY_NOTES}}
+
+          ### 🔒 SHA-256 校驗碼
+          ```text
+          {{SHA256_INSTALADOR}}  Xerife-TeleDisco-Instalador.exe
+          {{SHA256_PORTATIL}}  Xerife-TeleDisco-Portatil.exe
+          ```
+
+          ---
+          🙏 **致謝原作者：** 原始程式與核心技術由 **Xerife Tech** 開發，詳見 [https://github.com/XerifeTech-code/xerife-teledisco](https://github.com/XerifeTech-code/xerife-teledisco)（若需原作者葡萄牙文原版，亦可前往 [原作者 Releases](https://github.com/XerifeTech-code/xerife-teledisco/releases)）。
+          '@
+
+          $notesBody = Expand-Template -Template $notesTemplate -Values @{
+            '{{TAG}}'                = $tag
+            '{{APP_VERSION}}'        = $env:APP_VERSION
+            '{{SERVER_URL}}'         = $env:SERVER_URL
+            '{{REPO}}'               = $env:REPO
+            '{{SIZE_INSTALADOR_MB}}' = $env:SIZE_INSTALADOR_MB
+            '{{SIZE_PORTATIL_MB}}'   = $env:SIZE_PORTATIL_MB
+            '{{RCLONE_VERSION}}'     = $env:RCLONE_VERSION
+            '{{RCLONE_ASSET}}'       = $env:RCLONE_ASSET
+            '{{WINFSP_VERSION}}'     = $env:WINFSP_VERSION
+            '{{WINFSP_ASSET}}'       = $env:WINFSP_ASSET
+            '{{API_KEY_NOTES}}'      = $apiKeyNotes.Trim()
+            '{{SHA256_INSTALADOR}}'  = $env:SHA256_INSTALADOR
+            '{{SHA256_PORTATIL}}'    = $env:SHA256_PORTATIL
+          }
+
+          $notesFile = Join-Path 'release-assets' 'release-notes.md'
+          [System.IO.File]::WriteAllText($notesFile, ($notesBody.TrimEnd() + "`n"), $utf8NoBom)
+
+          $assets = @(
+            'release-assets/Xerife-TeleDisco-Instalador.exe'
+            'release-assets/Xerife-TeleDisco-Portatil.exe'
+            'release-assets/SHA256SUMS.txt'
+          )
+
+          Write-Host "正在檢查 Release 標籤 $tag 是否已存在..."
+          $viewRes = Invoke-Native 'gh' @('release', 'view', $tag, '--json', 'url,tagName')
+
+          if ($viewRes.ExitCode -eq 0) {
+            Write-Host "Release $tag 已存在，正在覆寫上傳資產並更新說明..."
+            $uploadArgs = @('release', 'upload', $tag) + $assets + @('--clobber')
+            Assert-Native 'gh' $uploadArgs "上傳 Release 資產至 $tag 失敗" | Out-Null
+
+            $editArgs = @('release', 'edit', $tag, '--title', $releaseTitle, '--notes-file', $notesFile)
+            if ($isPrerelease) {
+              $editArgs += '--prerelease=true'
+            } else {
+              $editArgs += @('--prerelease=false', '--latest')
+            }
+            Assert-Native 'gh' $editArgs "更新 Release $tag 資訊失敗" | Out-Null
+            $releaseAction = 'updated'
+          } elseif ($viewRes.Output -match 'release not found|not found|404') {
+            Write-Host "Release $tag 尚未建立，正在建立新 Release 並上傳資產..."
+            $createArgs = @('release', 'create', $tag) + $assets + @(
+              '--target', $env:COMMIT_SHA
+              '--title', $releaseTitle
+              '--notes-file', $notesFile
+            )
+            if ($isPrerelease) {
+              $createArgs += '--prerelease'
+            } else {
+              $createArgs += '--latest'
+            }
+            Assert-Native 'gh' $createArgs "建立 Release $tag 失敗" | Out-Null
+            $releaseAction = 'created'
+          } else {
+            throw "查詢 Release $tag 狀態時發生非預期錯誤（exit $($viewRes.ExitCode)）：`n$($viewRes.Output)"
+          }
+
+          $finalView = Invoke-Native 'gh' @('release', 'view', $tag, '--json', 'url,tagName,isPrerelease,isLatest')
+          $releaseInfo = $null
+          if ($finalView.ExitCode -eq 0 -and -not [string]::IsNullOrWhiteSpace($finalView.Output)) {
+            try {
+              $releaseInfo = $finalView.Output | ConvertFrom-Json
+            } catch {
+              $releaseInfo = $null
+            }
+          }
+          $releaseUrl = if ($releaseInfo -and $releaseInfo.url) { [string]$releaseInfo.url } else { "$($env:SERVER_URL)/$($env:REPO)/releases/tag/$tag" }
+
+          Write-Host "✅ Release 已成功發布（$releaseAction）：$releaseUrl"
+
+          $envLines = @(
+            "RELEASE_TAG=$tag"
+            "RELEASE_URL=$releaseUrl"
+            "RELEASE_ACTION=$releaseAction"
+            "RELEASE_IS_PRERELEASE=$($isPrerelease.ToString().ToLowerInvariant())"
+          ) -join "`n"
+          [System.IO.File]::AppendAllText($env:GITHUB_ENV, ($envLines + "`n"), $utf8NoBom)
+
+      - name: 產生中文工作流程摘要
+        env:
+          REPO: ${{ github.repository }}
+          SERVER_URL: ${{ github.server_url }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $utf8NoBom = [System.Text.UTF8Encoding]::new($false)
+          [Console]::OutputEncoding = $utf8NoBom
+          $OutputEncoding = $utf8NoBom
+
+          $tag = $env:RELEASE_TAG
+          $isPrerelease = ($env:RELEASE_IS_PRERELEASE -ieq 'true')
+          $actionLabel = if ($env:RELEASE_ACTION -eq 'updated') { '已更新既有 Release' } else { '已建立全新 Release' }
+          $releaseTypeLabel = if ($isPrerelease) { 'Pre-release（不更新 `releases/latest` 連結）' } else { '正式 Latest Release（README 下載連結已生效）' }
+          $apiKeyLabel = if ($env:BAKED_API_KEY -ieq 'true') { '已內建 Telegram API 金鑰' } else { '未內建金鑰（首次啟動於中文登入畫面填入個人 my.telegram.org 金鑰）' }
+
+          $tagInstallerUrl = "$($env:SERVER_URL)/$($env:REPO)/releases/download/$tag/Xerife-TeleDisco-Instalador.exe"
+          $tagPortableUrl  = "$($env:SERVER_URL)/$($env:REPO)/releases/download/$tag/Xerife-TeleDisco-Portatil.exe"
+          $latestInstallerUrl = "$($env:SERVER_URL)/$($env:REPO)/releases/latest/download/Xerife-TeleDisco-Instalador.exe"
+          $latestPortableUrl  = "$($env:SERVER_URL)/$($env:REPO)/releases/latest/download/Xerife-TeleDisco-Portatil.exe"
+
+          $latestSection = if (-not $isPrerelease) {
+            @"
+          ### 🔗 README 最新版固定下載連結（已啟用）
+          - 安裝版：[$latestInstallerUrl]($latestInstallerUrl)
+          - 可攜版：[$latestPortableUrl]($latestPortableUrl)
+          "@
+          } else {
+            @'
+          > ⚠️ 本次勾選了 `prerelease`，因此 `releases/latest/download/...` 不會指向此版本。若需讓 README 下載連結指向此版本，請取消勾選 `prerelease` 後重新執行。
+          '@
+          }
+
+          $summary = @"
+          ## 🚀 中文版 Windows 安裝檔建置與發布完成
+
+          - **發布結果：** $actionLabel
+          - **Release 頁面：** [$($env:RELEASE_URL)]($($env:RELEASE_URL))
+          - **標籤版本：** ``$tag``（應用程式核心版本 ``v$($env:APP_VERSION)``）
+          - **發布類型：** $releaseTypeLabel
+          - **隨附元件：** rclone ``$($env:RCLONE_VERSION)`` · WinFsp ``$($env:WINFSP_VERSION)``
+          - **API 金鑰模式：** $apiKeyLabel
+
+          ### ⬇️ 本次版本直接下載連結
+          | 資產名稱 | 檔案大小 | 下載連結 | SHA-256 |
+          |---|---|---|---|
+          | ``Xerife-TeleDisco-Instalador.exe`` | $($env:SIZE_INSTALADOR_MB) MB | [下載安裝版]($tagInstallerUrl) | ``$($env:SHA256_INSTALADOR)`` |
+          | ``Xerife-TeleDisco-Portatil.exe`` | $($env:SIZE_PORTATIL_MB) MB | [下載可攜版]($tagPortableUrl) | ``$($env:SHA256_PORTATIL)`` |
+
+          $latestSection
+          "@
+
+          if ($env:GITHUB_STEP_SUMMARY) {
+            [System.IO.File]::AppendAllText($env:GITHUB_STEP_SUMMARY, ($summary.TrimEnd() + "`n`n"), $utf8NoBom)
+          }
+          Write-Host '✅ 已寫入 GitHub Actions 中文工作流程摘要。'

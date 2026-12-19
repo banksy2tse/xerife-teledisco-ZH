@@ -82,10 +82,15 @@ Telegram 不限制总存储空间，仅限制单个文件大小（2 GB）。Tele
 | [**Xerife-TeleDisco-Instalador.exe**](../../releases/latest/download/Xerife-TeleDisco-Instalador.exe) | 完整安装版：创建快捷方式、支持随 Windows 自动启动，并自动安装 WinFsp |
 | [**Xerife-TeleDisco-Portatil.exe**](../../releases/latest/download/Xerife-TeleDisco-Portatil.exe) | 免安装便携版：直接运行，数据保存在 `.exe` 同级目录的 `TeleDisco-dados` 文件夹中 |
 
+> [!TIP]
+> - **中文开源整合包：** 本仓库的 [Releases](../../releases) 内含繁／简中文化界面与官方开源 `rclone` + `WinFsp`。
+> - **首次打开密钥配置：** 若下载的版本未内置 Telegram API 密钥，直接在中文登录界面粘贴于 [my.telegram.org](https://my.telegram.org) 免费获取的 `API ID` / `API Hash` 即可立即登录（本地加密保存，只需配置一次）。
+> - **原作者原版：** 若想下载原作者葡萄牙语原版，也可前往 [原作者 Releases](https://github.com/XerifeTech-code/xerife-teledisco/releases)。
+
 1. 下载上方任一文件（或在 [Releases](../../releases) 中查看全部历史版本）。
 2. 如果系统弹出“Windows 已保护你的电脑”，请点击 **更多信息 › 仍要运行**（本程序未购买付费数字签名）。
 3. 如果 Windows 请求权限安装 **WinFsp**（用于创建本地盘符的驱动程序），请点击 **是**。
-4. 使用手机端 Telegram 扫描二维码。完成后磁盘将自动挂载出现。
+4. 若首次打开尚未内置 Telegram API 密钥，在中文登录界面粘贴自 [my.telegram.org](https://my.telegram.org) 获取的 `API ID` / `API Hash` 并保存，随后使用手机端 Telegram 扫描二维码。完成后磁盘将自动挂载出现。
 
 **系统要求：** Windows 10 或 11（64 位）以及一个 Telegram 账号。
 
@@ -161,7 +166,7 @@ Xerife TeleDisco 拥有**自己的官方密钥**，已在 my.telegram.org 以“
 - **直连官方协议：** 程序通过官方协议（MTProto，借助 [GramJS](https://github.com/gram-js/gramjs) 库）直接与 Telegram 服务器通信，不经过任何中转服务器。
 - **不冒充其他官方应用：** 不使用 Telegram 官方 Android、iPhone 或 Desktop 客户端密钥，避免违反服务条款或引发账号封禁。
 - **密钥仅标识程序，不关联个人账号：** 密钥本身无权访问任何账号。每位用户均使用自己的账号登录（二维码或 Telegram 验证码），生成的会话仅保留在本机。在手机端 **设置 › 设备** 中可随时查看并注销该设备。
-- **密钥已内置于 Releases 页面的 `.exe` 中：** 下载后只需登录即可使用，无需手动配置。
+- **开源中文版支持界面直接填写密钥：** 原作者构建的 `.exe` 内置了其专属密钥；而本仓库由 GitHub Actions 公开构建的中文版 `.exe` 若未内置密钥，首次打开时只需在中文登录界面粘贴于 [my.telegram.org](https://my.telegram.org) 免费获取的 `API ID` / `API Hash`，即可本地加密保存并立即登录（只需配置一次）。
 
 **为什么仓库中不包含此密钥？** Telegram API 条款要求开发者对应用的 `api_hash` 保密。若密钥公开，他人可能将其用于其他滥用程序，一旦被 Telegram 封禁，所有用户的 TeleDisco 都将失效。因此 `src/chave-api.dat` 不纳入 Git 仓库；从源码自行构建的开发者请在 my.telegram.org 注册自己的应用并写入密钥（参见[从源码构建](#从源码构建)）。
 
@@ -275,7 +280,7 @@ npm install
 | `src/previas.js`、`src/miniaturas.js` | 预载缓存及后台图标／缩略图预加载器 |
 | `src/cifra.js` | 可选文件加密模块（密码保护密钥库、AES-256） |
 | `scripts/` | 中文文档与脚本本地化工具（`zh-l10n.js`、`zh-l10n.ps1`、译文数据）与上游同步脚本（`sync-upstream.ps1`） |
-| `.github/workflows/` | GitHub Actions 每日自动追踪与同步原作者更新工作流（`sync-upstream.yml`） |
+| `.github/workflows/` | GitHub Actions 自动化工作流：每日追踪同步上游（`sync-upstream.yml`）与自动构建发布 Windows 中文安装包（`release.yml`） |
 | `test/` | 自动化测试套件（`npm test`） |
 | `build/` | 应用图标、NSIS 安装脚本（WinFsp 与中文安装向导）及密钥写入脚本 |
 | `docs/imagens/` | 本 README 使用的界面截图与架构图 |

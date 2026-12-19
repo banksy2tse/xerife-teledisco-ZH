@@ -32,6 +32,17 @@ function normalizaTelefone(p) {
   return '+' + d;
 }
 
+const API_ID_RE = /^\d+$/;
+const API_HASH_RE = /^[a-f0-9]{32}$/i;
+
+function validarChaveApi(apiId, apiHash) {
+  const id = String(apiId ?? '').trim();
+  const hash = String(apiHash ?? '').trim();
+  if (!API_ID_RE.test(id)) throw new Error(t('engine.apiIdInvalid'));
+  if (!API_HASH_RE.test(hash)) throw new Error(t('engine.apiHashInvalid'));
+  return { apiId: id, apiHash: hash };
+}
+
 const comTempo = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error(t('engine.timeout'))), ms))]);
 
 class Engine {
@@ -79,12 +90,16 @@ class Engine {
 
   state() {
     const s = this.index.stats();
+    const chaveEmbutida = !!lerChaveEmbutida();
+    const temChave = chaveEmbutida || !!this._chaveUsuario();
     return {
       status: this.status,
       idioma: i18n.getLocale(),
       semRede: !!this._semRede,
       user: this.user,
-      hasApi: !!this._api(),
+      hasApi: temChave,
+      temChave,
+      chaveEmbutida,
       phone: this._phone || '',
       qr: this.qr,
       channel: this.config.channel ? { title: this.config.channel.title } : null,
@@ -205,10 +220,37 @@ class Engine {
     return this._cifraInfo();
   }
 
-  /** Chave própria (avançado) tem prioridade; senão usa a embutida no app. */
+  _chaveUsuario() {
+    const id = String(this.config.apiId ?? '').trim();
+    const hash = String(this.config.apiHash ?? '').trim();
+    if (API_ID_RE.test(id) && API_HASH_RE.test(hash)) return { apiId: id, apiHash: hash };
+    return null;
+  }
+
+  /** Prioridade: 1. chave embutida / env (lerChaveEmbutida); 2. chave própria salva cifrada em config.json. */
   _api() {
-    if (this.config.apiId && this.config.apiHash) return { apiId: this.config.apiId, apiHash: this.config.apiHash };
-    return lerChaveEmbutida();
+    return lerChaveEmbutida() || this._chaveUsuario();
+  }
+
+  definirChaveApi(apiId, apiHash) {
+    const { apiId: id, apiHash: hash } = validarChaveApi(apiId, apiHash);
+    this.cancelQr();
+    this.config.apiId = id;
+    this.config.apiHash = hash;
+    this.saveConfig(this.config);
+    this.log(t('engine.apiKeySaved'));
+    this._emit();
+    return this.state();
+  }
+
+  limparChaveApi() {
+    this.cancelQr();
+    delete this.config.apiId;
+    delete this.config.apiHash;
+    this.saveConfig(this.config);
+    this.log(t('engine.apiKeyCleared'));
+    this._emit();
+    return this.state();
   }
 
   // ---------- Login por QR Code ----------
@@ -724,4 +766,4 @@ class Engine {
   }
 }
 
-module.exports = { Engine, normalizaTelefone };
+module.exports = { Engine, normalizaTelefone, validarChaveApi };

@@ -82,10 +82,15 @@ Telegram 不限制總儲存空間，僅限制單一檔案大小（2 GB）。Tele
 | [**Xerife-TeleDisco-Instalador.exe**](../../releases/latest/download/Xerife-TeleDisco-Instalador.exe) | 完整安裝版：建立捷徑、支援開機自動啟動，並自動安裝 WinFsp |
 | [**Xerife-TeleDisco-Portatil.exe**](../../releases/latest/download/Xerife-TeleDisco-Portatil.exe) | 免安裝可攜版：直接執行，資料儲存在 `.exe` 同目錄的 `TeleDisco-dados` 資料夾中 |
 
+> [!TIP]
+> - **中文開源整合包：** 本儲存庫的 [Releases](../../releases) 內含繁／簡中文化介面與官方開源 `rclone` + `WinFsp`。
+> - **首次開啟金鑰設定：** 若下載的版本未內建 Telegram API 金鑰，直接在中文登入畫面貼上於 [my.telegram.org](https://my.telegram.org) 免費取得的 `API ID` / `API Hash` 即可立即登入（本機加密保存，只需設定一次）。
+> - **原作者原版：** 若想下載原作者葡萄牙文原版，亦可前往 [原作者 Releases](https://github.com/XerifeTech-code/xerife-teledisco/releases)。
+
 1. 下載上方任一檔案（或前往 [Releases](../../releases) 查看所有版本）。
 2. 若系統顯示「Windows 已保護您的電腦」，請點擊 **其他資訊 › 仍要執行**（本程式未購買付費數位簽章）。
 3. 若 Windows 詢問是否允許安裝 **WinFsp**（用來建立本機磁碟機代號的驅動程式），請點擊 **是**。
-4. 使用手機版 Telegram 掃描 QR Code。完成後磁碟機即會自動掛載出現。
+4. 若首次開啟尚未內建 Telegram API 金鑰，於中文登入畫面貼上自 [my.telegram.org](https://my.telegram.org) 取得的 `API ID` / `API Hash` 並儲存，接著使用手機版 Telegram 掃描 QR Code。完成後磁碟機即會自動掛載出現。
 
 **系統需求：** Windows 10 或 11（64 位元）及一個 Telegram 帳號。
 
@@ -161,7 +166,7 @@ Xerife TeleDisco 擁有**專屬的官方金鑰**，已在 my.telegram.org 以「
 - **直接且官方的連線：** 程式透過官方協議（MTProto，經由 [GramJS](https://github.com/gram-js/gramjs) 函式庫）直接與 Telegram 伺服器通訊，不經過任何中繼伺服器。
 - **不冒充其他官方客戶端：** 不會借用 Telegram 官方 Android、iPhone 或 Desktop 應用程式的金鑰，避免違反使用條款及導致帳號遭封鎖。
 - **金鑰僅識別程式，不代表個人帳號：** 金鑰本身無法存取任何帳號。每位使用者均須使用自己的帳號登入（透過 QR Code 或 Telegram 驗證碼），產生的工作階段僅保存在使用者本機電腦。您隨時可在手機 **設定 › 裝置** 中檢視並登出此裝置。
-- **金鑰已內嵌於 Releases 頁面的 `.exe` 檔案中：** 一般使用者下載後直接登入即可使用，無需任何額外設定。
+- **開源中文版支援畫面直接輸入金鑰：** 原作者建置的 `.exe` 內嵌其專屬金鑰；而本儲存庫由 GitHub Actions 公開建置的中文版 `.exe` 若未內建密鑰，首次開啟時只需於中文登入畫面貼上在 [my.telegram.org](https://my.telegram.org) 免費取得的 `API ID` / `API Hash`，即可本機加密保存並立即登入（只需設定一次）。
 
 **為何本儲存庫不包含該金鑰？** Telegram API 條款要求開發者妥善保密應用程式的 `api_hash`。若將金鑰公開，任何人都可能在外部程式中濫用，一旦遭 Telegram 封鎖，將導致所有人的 TeleDisco 無法運作。因此 `src/chave-api.dat` 不會提交至 Git；欲從原始碼自行建置者，請至 my.telegram.org 註冊個人應用程式並寫入專屬金鑰（詳見[從原始碼建置](#從原始碼建置)）。
 
@@ -275,7 +280,7 @@ npm install
 | `src/previas.js`、`src/miniaturas.js` | 預載快取與背景圖示／縮圖預載器 |
 | `src/cifra.js` | 選用檔案加密模組（密碼保護金鑰庫、AES-256） |
 | `scripts/` | 中文文件與腳本在地化工具（`zh-l10n.js`、`zh-l10n.ps1`、譯文資料）與上游同步腳本（`sync-upstream.ps1`） |
-| `.github/workflows/` | GitHub Actions 每日自動追蹤與同步原作者更新工作流程（`sync-upstream.yml`） |
+| `.github/workflows/` | GitHub Actions 自動化工作流程：每日追蹤同步上游（`sync-upstream.yml`）與自動建置發布 Windows 中文安裝檔（`release.yml`） |
 | `test/` | 自動化測試套件（`npm test`） |
 | `build/` | 應用程式圖示、NSIS 安裝腳本（WinFsp 與中文安裝介面）與金鑰寫入工具 |
 | `docs/imagens/` | 本說明文件使用的截圖與架構圖 |

@@ -89,29 +89,32 @@ function render(s) {
     syncLocaleFromBackend(api).finally(() => { sincronizandoIdioma = false; });
   }
 
+  const temChave = Boolean(s.temChave !== undefined ? s.temChave : s.hasApi);
   const logado = s.status === 'conectado' || s.status === 'montado';
   document.querySelector('nav').classList.toggle('oculto', !logado);
   renderUsuario(s.user);
 
-  $('semChave').classList.toggle('oculto', !!s.hasApi);
+  $('avisoSemChave').classList.toggle('oculto', logado || temChave);
   if (!logado) {
     mostrar('telaLogin');
-    const reconectando = s.status === 'reconectando';
+    const reconectando = temChave && s.status === 'reconectando';
     $('passoReconectando').classList.toggle('oculto', !reconectando);
     $('dicaReconectando').textContent = s.semRede ? t('login.reconnectingOffline') : t('login.reconnectingHint');
-    const inicio = s.status === 'desconectado' || s.status === 'aguardando-qr';
+    const inicio = temChave && (s.status === 'desconectado' || s.status === 'aguardando-qr');
     $('abas').classList.toggle('oculto', !inicio);
     $('passoQr').classList.toggle('oculto', !(inicio && aba === 'qr'));
     $('passoTel').classList.toggle('oculto', !(inicio && aba === 'tel'));
-    $('passoCod').classList.toggle('oculto', s.status !== 'aguardando-codigo');
-    $('passoSenha').classList.toggle('oculto', s.status !== 'aguardando-senha');
+    $('passoCod').classList.toggle('oculto', !(temChave && s.status === 'aguardando-codigo'));
+    $('passoSenha').classList.toggle('oculto', !(temChave && s.status === 'aguardando-senha'));
+    $('trocarChaveApiWrap').classList.toggle('oculto', !(inicio && !s.chaveEmbutida));
     document.querySelectorAll('.aba').forEach((x) => x.classList.toggle('ativo', x.dataset.aba === aba));
     if (s.qr) { $('qrImg').src = s.qr.dataUrl; $('qrCarregando').classList.add('oculto'); }
     else { $('qrImg').removeAttribute('src'); $('qrCarregando').classList.remove('oculto'); }
     if (s.status === 'aguardando-codigo') atualizaDicaCodigo();
     // Auto-start QR login on first load without extra clicks
-    if (s.hasApi && aba === 'qr' && s.status === 'desconectado' && !qrPedido) { qrPedido = true; api.qrIniciar(); }
+    if (temChave && aba === 'qr' && s.status === 'desconectado' && !qrPedido) { qrPedido = true; api.qrIniciar(); }
     if (s.status === 'aguardando-qr') qrPedido = true;
+    if (!temChave) qrPedido = false;
   } else {
     qrPedido = false;
     mostrar({ unidade: 'telaUnidade', sync: 'telaSync', opcoes: 'telaOpcoes', registro: 'telaRegistro' }[telaAtual]);
@@ -209,6 +212,37 @@ document.querySelectorAll('.nav').forEach((b) => b.addEventListener('click', asy
 
 $('lnkYt').onclick = (e) => { e.preventDefault(); api.abrirLink('yt'); };
 $('lnkTg').onclick = (e) => { e.preventDefault(); api.abrirLink('tg'); };
+$('btnAbrirMyTelegram').onclick = () => chamar($('btnAbrirMyTelegram'), 'abrirExterno', 'https://my.telegram.org');
+$('btnSalvarChaveApi').onclick = async () => {
+  const apiId = $('campoApiId').value.trim();
+  const apiHash = $('campoApiHash').value.trim();
+  const r = await chamar($('btnSalvarChaveApi'), 'definirChaveApi', apiId, apiHash);
+  if (!r) return;
+  $('campoApiId').value = '';
+  $('campoApiHash').value = '';
+  aba = 'qr';
+  qrPedido = false;
+  toast(t('login.apiKeySavedToast'));
+  if (typeof r === 'object') render(r);
+};
+$('campoApiId').addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter') return;
+  if (!$('campoApiHash').value.trim()) $('campoApiHash').focus();
+  else $('btnSalvarChaveApi').click();
+});
+$('campoApiHash').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') $('btnSalvarChaveApi').click();
+});
+$('lnkTrocarChaveApi').onclick = async (e) => {
+  e.preventDefault();
+  qrPedido = false;
+  aba = 'qr';
+  const r = await chamar(null, 'limparChaveApi');
+  if (!r) return;
+  toast(t('login.apiKeyClearedToast'));
+  if (typeof r === 'object') render(r);
+  setTimeout(() => $('campoApiId').focus(), 50);
+};
 
 // ---------- Login ----------
 function normalizaTelefone(p) {
