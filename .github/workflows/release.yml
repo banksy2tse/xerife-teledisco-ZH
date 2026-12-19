@@ -121,6 +121,7 @@ jobs:
               "WINFSP_ASSET=$($winfspAsset.name)"
             ) -join "`n"
             [System.IO.File]::AppendAllText($env:GITHUB_ENV, ($envLines + "`n"), $utf8NoBom)
+          $global:LASTEXITCODE = 0
           } finally {
             Remove-Item -Path $tmpDir -Recurse -Force -ErrorAction SilentlyContinue
           }
@@ -317,6 +318,7 @@ jobs:
             "SIZE_PORTATIL_MB=$sizePortableMb"
           ) -join "`n"
           [System.IO.File]::AppendAllText($env:GITHUB_ENV, ($envLines + "`n"), $utf8NoBom)
+          $global:LASTEXITCODE = 0
 
       - name: 建立或更新 GitHub Release 並上傳安裝檔
         env:
@@ -502,7 +504,7 @@ jobs:
             throw "查詢 Release $tag 狀態時發生非預期錯誤（exit $($viewRes.ExitCode)）：`n$($viewRes.Output)"
           }
 
-          $finalView = Invoke-Native 'gh' @('release', 'view', $tag, '--json', 'url,tagName,isPrerelease,isLatest')
+          $finalView = Invoke-Native 'gh' @('release', 'view', $tag, '--json', 'url,tagName,isPrerelease')
           $releaseInfo = $null
           if ($finalView.ExitCode -eq 0 -and -not [string]::IsNullOrWhiteSpace($finalView.Output)) {
             try {
@@ -522,6 +524,7 @@ jobs:
             "RELEASE_IS_PRERELEASE=$($isPrerelease.ToString().ToLowerInvariant())"
           ) -join "`n"
           [System.IO.File]::AppendAllText($env:GITHUB_ENV, ($envLines + "`n"), $utf8NoBom)
+          $global:LASTEXITCODE = 0
 
       - name: 產生中文工作流程摘要
         env:
